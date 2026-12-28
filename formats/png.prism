@@ -1,0 +1,81 @@
+# Ranges refer to the original file, including discontiguous image data.
+layout png {
+  probe high "PNG signature" if available >= 8 && be(0,8) == 0x89504e470d0a1a0a
+  assert png.magic(root,0) "incorrect PNG signature" : be(0,8) == 0x89504e470d0a1a0a
+  field root.signature = bytes(0,8)
+  field root.chunks = array(8,0)
+  let at = 8
+  let i = 0
+  let image = 0
+  let palette = false
+  let after_image = false
+  let done = false
+  while !done by at {
+    assert png.no_end(root,at) "missing IEND" : at < size
+    bounds(at,8)
+    let len = be(at,4)
+    let kind = be(at + 4,4)
+    assert png.length(chunks,at) "chunk length exceeds 31 bits" : len <= 0x7fffffff
+    bounds(at,len + 12)
+    let body = at + 8
+    let end = body + len
+    let next = end + 4
+    field chunks[i] = object(at,len + 12) as chunk
+    field chunk.length = uint(at,4,0)
+    assert png.type(chunk,at + 4) "invalid chunk type" : alpha(kind >> 24) && alpha((kind >> 16) & 255) && between((kind >> 8) & 255,65,90) && alpha(kind & 255)
+    field chunk.type = utf8(at + 4,4)
+    field chunk.data = bytes(body,len)
+    field chunk.crc = uint(end,4,0)
+    check png.crc(chunk,end) "chunk CRC-32 mismatch" : crc == crc(at + 4,len + 4,0xedb88320,0xffffffff,0xffffffff)
+    assert png.order(chunk,at) "IHDR must be the first and only header" : (i == 0) == (kind == 'IHDR')
+    if image != 0 && kind != 'IDAT' {
+      set after_image = true
+    }
+    if kind == 'IHDR' {
+      assert png.ihdr(chunk,at) "IHDR must contain 13 bytes" : len == 13
+      field root.ihdr = object(body,13)
+      link(ihdr,chunk,"decoded_from")
+      field ihdr.width = uint(body,4,0)
+      field ihdr.height = uint(body + 4,4,0)
+      field ihdr.bit_depth = uint(body + 8,1,0)
+      field ihdr.color_type = uint(body + 9,1,0)
+      field ihdr.compression = uint(body + 10,1,0)
+      field ihdr.filter = uint(body + 11,1,0)
+      field ihdr.interlace = uint(body + 12,1,0)
+      check png.dimensions(ihdr,body) "invalid image dimensions" : between(width,1,0x7fffffff) && between(height,1,0x7fffffff)
+      check png.depth(ihdr,body + 8) "invalid bit depth and color type" : (color_type == 0 && oneof(bit_depth,1,2,4,8,16)) || (oneof(color_type,2,4,6) && oneof(bit_depth,8,16)) || (color_type == 3 && oneof(bit_depth,1,2,4,8))
+      check png.method(ihdr,body + 10) "invalid compression, filter or interlace method" : compression == 0 && filter == 0 && interlace <= 1
+    } else if kind == 'PLTE' {
+      let fits = color_type != 3 || (bit_depth < 64 && len / 3 <= (1 << bit_depth))
+      check png.palette(chunk,at) "invalid palette size or order" : !palette && image == 0 && !oneof(color_type,0,4) && between(len,3,768) && len % 3 == 0 && fits
+      set palette = true
+    } else if kind == 'IDAT' {
+      assert png.order(chunk,at) "IDAT chunks must be consecutive" : !after_image
+      assert png.palette(chunk,at) "indexed image needs a palette" : color_type != 3 || palette
+      if image == 0 {
+        field root.idat = bytes(body,len)
+        set image = idat
+      } else {
+        segment(image,body,len)
+      }
+      link(image,data,"concatenates")
+    } else if kind == 'IEND' {
+      check png.end(chunk,at) "IEND must be empty and follow image data" : len == 0 && image != 0
+      check png.trailing(chunk,next) "data after IEND" : next == size
+      finish(chunks,8,next - 8)
+      set done = true
+    } else if kind == 'tEXt' {
+      let n = scan(body,min(len,80),0)
+      if n > 0 && n < len && n < 80 {
+        field chunk.keyword = bytes(body,n)
+        field chunk.text = bytes(body + n + 1,len - n - 1)
+      } else {
+        check png.text(chunk,body) "invalid text keyword" : false
+      }
+    } else {
+      warn png.critical(chunk,at + 4) "unrecognized critical chunk" : between(kind >> 24,65,90)
+    }
+    set i = i + 1
+    set at = next
+  }
+}

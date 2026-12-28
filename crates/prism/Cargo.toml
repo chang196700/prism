@@ -1,0 +1,72 @@
+[package]
+name = "prism"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+default = ["all", "schema"]
+all = [
+    "prism-formats/all", "elf", "png", "net", "modbus", "json", "macho", "pe", "wasm",
+    "zip", "gzip", "tar", "jpeg", "bmp", "gif", "wav", "webp", "ethernet", "arp", "ipv6",
+    "udp", "icmp", "icmpv6", "dns", "pcap", "pcapng", "modbus-tcp", "uf2", "dtb",
+    "uimage",
+]
+elf = ["prism-formats/elf"]
+macho = ["prism-formats/macho"]
+png = ["prism-formats/png"]
+net = ["prism-formats/net", "ipv4", "tcp"]
+ipv4 = ["prism-formats/ipv4"]
+tcp = ["prism-formats/tcp"]
+pe = ["prism-formats/pe"]
+wasm = ["prism-formats/wasm"]
+zip = ["prism-formats/zip"]
+gzip = ["prism-formats/gzip"]
+tar = ["prism-formats/tar"]
+jpeg = ["prism-formats/jpeg"]
+bmp = ["prism-formats/bmp"]
+gif = ["prism-formats/gif"]
+wav = ["prism-formats/wav"]
+webp = ["prism-formats/webp"]
+ethernet = ["prism-formats/ethernet"]
+arp = ["prism-formats/arp"]
+ipv6 = ["prism-formats/ipv6"]
+udp = ["prism-formats/udp"]
+icmp = ["prism-formats/icmp"]
+icmpv6 = ["prism-formats/icmpv6"]
+dns = ["prism-formats/dns"]
+pcap = ["prism-formats/pcap"]
+pcapng = ["prism-formats/pcapng"]
+modbus-tcp = ["prism-formats/modbus-tcp"]
+uf2 = ["prism-formats/uf2"]
+dtb = ["prism-formats/dtb"]
+uimage = ["prism-formats/uimage"]
+modbus = ["prism-formats/modbus"]
+json = ["prism-formats/json"]
+schema = ["dep:prism-schema", "prism-formats/ksy-data"]
+
+[dependencies]
+serde_json.workspace = true
+prism-core.workspace = true
+prism-formats.workspace = true
+prism-engine.workspace = true
+prism-schema = { workspace = true, optional = true }
+
+[dev-dependencies]
+serde_json.workspace = true
+flate2 = "1"
+proptest = { version = "1", default-features = false, features = ["std"] }
+
+[[example]]
+name = "custom"
+required-features = ["schema"]
+
+[[example]]
+name = "inspect"
+required-features = ["png"]
+
+[[bench]]
+name = "inspection"
+harness = false
+required-features = ["all", "schema"]

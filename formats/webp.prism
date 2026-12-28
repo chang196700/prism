@@ -1,0 +1,76 @@
+layout webp {
+  import riff
+  probe high "RIFF WEBP form" if available >= 12 && be(0,4) == 'RIFF' && be(8,4) == 'WEBP'
+  let form = 'WEBP'
+  let le = true
+  let d = 0
+  let tag = 0
+  let n = 0
+  let chunk = 0
+  let extended = false
+  let animated = false
+  let anim = false
+  let frames = 0
+  let still = false
+  let cw = 0
+  let ch = 0
+  call riff_chunks
+  check webp.image(root,12) "missing or conflicting WebP image data" : animated ? (anim && frames > 0 && !still) : (still && frames == 0 && !anim)
+}
+
+rule chunk_body {
+  if tag == 'VP8X' {
+    assert webp.extended(chunk,d) "VP8X must be the first chunk and contain ten bytes" : d == 20 && n == 10
+    set extended = true
+    field chunk.flags = uint(d,1,0) as flags
+    field chunk.animation = bits(d,6,1) as animated
+    field chunk.alpha = bits(d,3,1) as _
+    check webp.flags(chunk,d) "reserved VP8X flags set" : !(flags & 0xc1) && be(d + 1,3) == 0
+    field root.image = object(d,n)
+    field image.width = number(d + 4,3,1 + read(d + 4,3,1)) as cw
+    field image.height = number(d + 7,3,1 + read(d + 7,3,1)) as ch
+    check webp.canvas(image,d + 4) "canvas exceeds WebP pixel limit" : cw * ch <= 0xffffffff
+    link(image,chunk,"stored_in")
+  } else if oneof(tag,'VP8 ','VP8L') {
+    assert webp.duplicate(chunk,d) "duplicate WebP bitstream" : !still && !animated
+    set still = true
+    if tag == 'VP8 ' {
+      assert webp.vp8(chunk,d) "invalid VP8 key frame header" : n >= 10 && (byte(d) & 1) == 0 && be(d + 3,3) == 0x9d012a
+      let width = read(d + 6,2,1) & 0x3fff
+      let height = read(d + 8,2,1) & 0x3fff
+      let at = d + 6
+    } else {
+      assert webp.vp8l(chunk,d) "invalid VP8L signature or version" : n >= 5 && byte(d) == 0x2f && byte(d + 4) >> 5 == 0
+      let dimensions = read(d + 1,4,1)
+      set width = (dimensions & 0x3fff) + 1
+      set height = ((dimensions >> 14) & 0x3fff) + 1
+      set at = d + 1
+      field chunk.alpha_used = bits(d + 4,3,1) as _
+    }
+    if !extended {
+      field root.image = object(d,at + 4 - d)
+      field image.width = number(at,4,width) as cw
+      field image.height = number(at,4,height) as ch
+      link(image,chunk,"stored_in")
+    }
+    field chunk.width = number(at,4,width) as _
+    field chunk.height = number(at,4,height) as _
+    check webp.dimensions(chunk,d) "bitstream dimensions do not match canvas" : width > 0 && height > 0 && width == cw && height == ch
+  } else if tag == 'ANIM' {
+    assert webp.anim(chunk,d) "invalid animation header" : animated && !anim && n == 6
+    set anim = true
+    field chunk.background = uint(d,4,1) as _
+    field chunk.loop_count = uint(d + 4,2,1) as _
+  } else if tag == 'ANMF' {
+    assert webp.frame(chunk,d) "missing animation header or truncated frame" : anim && n >= 24
+    field chunk.x = number(d,3,2 * read(d,3,1)) as x
+    field chunk.y = number(d + 3,3,2 * read(d + 3,3,1)) as y
+    field chunk.width = number(d + 6,3,1 + read(d + 6,3,1)) as width
+    field chunk.height = number(d + 9,3,1 + read(d + 9,3,1)) as height
+    field chunk.duration_ms = uint(d + 12,3,1) as _
+    field chunk.flags = uint(d + 15,1,0) as _
+    field chunk.bitstream = bytes(d + 16,n - 16) as _
+    check webp.frame(chunk,d) "animation frame exceeds canvas" : x + width <= cw && y + height <= ch
+    set frames = frames + 1
+  }
+}

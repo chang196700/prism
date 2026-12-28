@@ -1,0 +1,92 @@
+layout bmp {
+  probe high "BMP and DIB header" if available >= 18 && be(0,2) == 'BM' && oneof(read(14,4,1),12,40,52,56,64,108,124) && read(10,4,1) >= 14 + read(14,4,1)
+  field root.header = object(0,14)
+  field header.signature = preview(0,2) as _
+  assert bmp.magic(header,0) "expected BMP signature" : be(0,2) == 'BM'
+  field header.file_size = uint(2,4,1)
+  field header.reserved = uint(6,4,1) as _
+  field header.pixel_offset = uint(10,4,1) as off
+  check bmp.size(header,2) "BMP file size disagrees with input" : file_size == size
+  let n = read(14,4,1)
+  assert bmp.dib(header,14) "unsupported DIB header size" : oneof(n,12,40,52,56,64,108,124)
+  field root.dib = object(14,n)
+  field dib.size = uint(14,4,1) as _
+  assert bmp.offset(header,10) "invalid pixel array offset" : between(off,14 + n,size)
+  let codec = 0
+  let len = 0
+  let colors = 0
+  let palette_at = 14 + n
+  if n == 12 {
+    field dib.width = uint(18,2,1) as w
+    field dib.height = uint(20,2,1) as h
+    field dib.planes = uint(22,2,1) as planes
+    field dib.bits_per_pixel = uint(24,2,1) as bpp
+  } else {
+    field dib.width = int(18,4,1) as w
+    field dib.height = int(22,4,1) as h
+    field dib.planes = uint(26,2,1) as planes
+    field dib.bits_per_pixel = uint(28,2,1) as bpp
+    field dib.compression = uint(30,4,1) as codec
+    field dib.image_size = uint(34,4,1) as len
+    field dib.x_pixels_per_meter = int(38,4,1) as _
+    field dib.y_pixels_per_meter = int(42,4,1) as _
+    field dib.colors_used = uint(46,4,1) as colors
+    field dib.colors_important = uint(50,4,1) as _
+    field dib.top_down = bool(22,4,h > 0x7fffffff) as _
+    if h > 0x7fffffff {
+      check bmp.orientation(dib,22) "top-down bitmap uses unsupported compression" : oneof(codec,0,3,6)
+      set h = 0x100000000 - h
+    }
+    if n != 64 && (n >= 52 || oneof(codec,3,6)) {
+      let with_alpha = n >= 56 || codec == 6
+      bounds(54,with_alpha ? 16 : 12,off)
+      field root.masks = object(54,with_alpha ? 16 : 12)
+      field masks.red = uint(54,4,1) as _
+      field masks.green = uint(58,4,1) as _
+      field masks.blue = uint(62,4,1) as _
+      if with_alpha {
+        field masks.alpha = uint(66,4,1) as _
+      }
+      set palette_at = max(palette_at,with_alpha ? 70 : 66)
+    }
+    if n >= 108 {
+      field dib.color_space = uint(70,4,1) as _
+      field dib.endpoints = bytes(74,36) as _
+      field dib.gamma = bytes(110,12) as _
+    }
+    if n == 124 {
+      field dib.intent = uint(122,4,1) as _
+      field dib.profile_data = uint(126,4,1) as profile
+      field dib.profile_size = uint(130,4,1) as profile_size
+      if profile_size != 0 {
+        field root.profile = bytes(14 + profile,profile_size) as _
+      }
+    }
+  }
+  assert bmp.dimensions(dib,18) "invalid width or height" : between(w,1,0x7fffffff) && between(h,1,0x7fffffff)
+  check bmp.planes(dib,n == 12 ? 22 : 26) "expected a single color plane" : planes == 1
+  check bmp.depth(dib,n == 12 ? 24 : 28) "invalid bit depth for bitmap" : oneof(bpp,1,2,4,8,16,24,32) || (bpp == 0 && oneof(codec,4,5))
+  if colors == 0 && between(bpp,1,8) {
+    set colors = 1 << bpp
+  }
+  if colors != 0 {
+    let table = colors * (n == 12 ? 3 : 4)
+    bounds(palette_at,table,off)
+    field root.palette = bytes(palette_at,table) as _
+  }
+  if codec == 0 || (n != 64 && oneof(codec,3,6)) {
+    let stride = ((w * bpp + 31) / 32) * 4
+    field root.row_stride = number(18,n == 12 ? 8 : 12,stride) as _
+    check bmp.length(dib,34) "pixel array size does not match row stride" : len == 0 || len == stride * h
+    set len = stride * h
+  } else {
+    info bmp.compressed(dib,30) "compressed pixels retained as raw data" : true
+    if len == 0 {
+      set len = size - off
+    }
+  }
+  field root.pixels = bytes(off,len) as _
+  if off + len < size {
+    field root.trailing = bytes(off + len,size - off - len) as _
+  }
+}

@@ -1,0 +1,38 @@
+# Shared RIFF container. Each form supplies its own chunk_body rule.
+rule riff_chunks {
+  field root.header = object(0,12) as head
+  field head.magic = preview(0,4) as _
+  field head.size = uint(4,4,le) as declared
+  field head.form = preview(8,4) as _
+  assert riff.magic(head,0) "incorrect RIFF or form identifier" : be(0,4) == (le ? 'RIFF' : 'RIFX') && be(8,4) == form
+  let end = declared + 8
+  assert riff.size(head,4) "RIFF extent outside file" : between(end,12,size)
+  check riff.length(head,4) "trailing bytes outside RIFF" : end == size
+  field root.chunks = array(12,end - 12) as list
+  let p = 12
+  let i = 0
+  while p < end by p {
+    bounds(p,8,end)
+    set tag = be(p,4)
+    set n = read(p + 4,4,le)
+    set d = p + 8
+    let pad = n & 1
+    # Some WAVE producers omit the final padding byte. Do not leave the RIFF extent.
+    if pad && d + n == end && form == 'WAVE' {
+      info riff.pad(list,end) "missing final odd-length chunk pad" : true
+      set pad = 0
+    }
+    bounds(d,n + pad,end)
+    field list[i] = object(p,8 + n + pad) as chunk
+    field chunk.id = preview(p,4) as _
+    field chunk.size = uint(p + 4,4,le) as _
+    field chunk.data = bytes(d,n) as _
+    call chunk_body
+    if pad {
+      field chunk.pad = uint(d + n,1,0) as _
+      check riff.pad(chunk,d + n) "nonzero RIFF padding byte" : byte(d + n) == 0
+    }
+    set p = d + n + pad
+    set i = i + 1
+  }
+}

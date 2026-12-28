@@ -1,0 +1,962 @@
+[
+  {
+    "schema": "network/tcp_segment",
+    "file": "tcp-base.bin",
+    "checks": {
+      "dst_port": [
+        443,
+        2,
+        2
+      ],
+      "flags.syn": [
+        true,
+        13,
+        1
+      ]
+    }
+  },
+  {
+    "schema": "network/tcp_segment",
+    "file": "tcp-options.bin",
+    "checks": {
+      "options": [
+        null,
+        20,
+        4
+      ],
+      "data_offset": [
+        6,
+        12,
+        1
+      ]
+    }
+  },
+  {
+    "schema": "network/ipv4_packet",
+    "file": "ip-tcp.bin",
+    "checks": {
+      "options.entries[0].number": [
+        3
+      ],
+      "body.body.src_port": [
+        12345,
+        24,
+        2
+      ],
+      "options.entries[0].copy": [
+        1
+      ],
+      "body.body.body": [
+        null,
+        48,
+        3
+      ]
+    }
+  },
+  {
+    "schema": "network/ipv4_packet",
+    "file": "ip-udp.bin",
+    "checks": {
+      "body.body.dst_port": [
+        53,
+        26,
+        2
+      ]
+    }
+  },
+  {
+    "schema": "network/ipv4_packet",
+    "file": "ip-icmp-3.bin",
+    "checks": {
+      "body.body.icmp_type": [
+        3,
+        20,
+        1
+      ]
+    }
+  },
+  {
+    "schema": "network/ipv4_packet",
+    "file": "ip-icmp-11.bin",
+    "checks": {
+      "body.body.icmp_type": [
+        11,
+        20,
+        1
+      ]
+    }
+  },
+  {
+    "schema": "network/ipv4_packet",
+    "file": "ip-icmp-8.bin",
+    "checks": {
+      "body.body.icmp_type": [
+        8,
+        20,
+        1
+      ]
+    }
+  },
+  {
+    "schema": "network/ipv4_packet",
+    "file": "ip-icmp-0.bin",
+    "checks": {
+      "body.body.icmp_type": [
+        0,
+        20,
+        1
+      ]
+    }
+  },
+  {
+    "schema": "network/ipv4_packet",
+    "file": "ip-icmp-5.bin",
+    "checks": {
+      "body.body.icmp_type": [
+        5,
+        20,
+        1
+      ]
+    }
+  },
+  {
+    "schema": "network/ipv4_packet",
+    "file": "ip-nested.bin",
+    "checks": {
+      "body.body.body.body.src_port": [
+        4321,
+        40,
+        2
+      ]
+    }
+  },
+  {
+    "schema": "network/ipv4_packet",
+    "file": "ip-v6-0.bin",
+    "checks": {
+      "body.body.flow_label": [
+        856628,
+        21,
+        3
+      ],
+      "body.body.next_header.body.next_header_type": [
+        59,
+        60,
+        1
+      ]
+    }
+  },
+  {
+    "schema": "network/ipv4_packet",
+    "file": "ip-v6-3.bin",
+    "checks": {
+      "body.body.flow_label": [
+        856628,
+        21,
+        3
+      ],
+      "body.body.next_header.body.next_header_type": [
+        59,
+        60,
+        1
+      ]
+    }
+  },
+  {
+    "schema": "network/ipv4_packet",
+    "file": "ip-unknown.bin",
+    "checks": {
+      "body.protocol": [
+        253
+      ]
+    }
+  },
+  {
+    "schema": "executable/elf",
+    "file": "full32le.elf",
+    "checks": {
+      "header.entry_point": [
+        4198400,
+        24,
+        4
+      ],
+      "header.program_headers[0].body.path_name": [
+        "/demo",
+        892,
+        6
+      ],
+      "header.section_headers[2].body.entries[1].name": [
+        "demo",
+        959,
+        5
+      ],
+      "header.section_headers[4].body.entries[0].value_str": [
+        "lib.so",
+        964,
+        7
+      ],
+      "header.section_headers[5].body.entries[0].descriptor": [
+        null,
+        1073,
+        5
+      ],
+      "header.section_headers[7].body.entries[0].addend": [
+        19,
+        1097,
+        4
+      ],
+      "header.section_headers[8].body.entries[0].is_hidden": [
+        true
+      ],
+      "header.section_headers[9].body.first_entry.first_aux.next.name": [
+        "alias",
+        971,
+        6
+      ],
+      "header.section_headers[9].body.first_entry.next.version_index": [
+        3,
+        1145,
+        2
+      ],
+      "header.section_headers[10].body.first_entry.next.first_aux.hash": [
+        7,
+        1233,
+        4
+      ]
+    }
+  },
+  {
+    "schema": "executable/elf",
+    "file": "full32be.elf",
+    "checks": {
+      "header.entry_point": [
+        4198400,
+        24,
+        4
+      ],
+      "header.program_headers[0].body.path_name": [
+        "/demo",
+        892,
+        6
+      ],
+      "header.section_headers[2].body.entries[1].name": [
+        "demo",
+        959,
+        5
+      ],
+      "header.section_headers[4].body.entries[0].value_str": [
+        "lib.so",
+        964,
+        7
+      ],
+      "header.section_headers[5].body.entries[0].descriptor": [
+        null,
+        1073,
+        5
+      ],
+      "header.section_headers[7].body.entries[0].addend": [
+        19,
+        1097,
+        4
+      ],
+      "header.section_headers[8].body.entries[0].is_hidden": [
+        true
+      ],
+      "header.section_headers[9].body.first_entry.first_aux.next.name": [
+        "alias",
+        971,
+        6
+      ],
+      "header.section_headers[9].body.first_entry.next.version_index": [
+        3,
+        1145,
+        2
+      ],
+      "header.section_headers[10].body.first_entry.next.first_aux.hash": [
+        7,
+        1233,
+        4
+      ]
+    }
+  },
+  {
+    "schema": "executable/elf",
+    "file": "full64le.elf",
+    "checks": {
+      "header.entry_point": [
+        4198400,
+        24,
+        8
+      ],
+      "header.program_headers[0].body.path_name": [
+        "/demo",
+        1432,
+        6
+      ],
+      "header.section_headers[2].body.entries[1].name": [
+        "demo",
+        1531,
+        5
+      ],
+      "header.section_headers[4].body.entries[0].value_str": [
+        "lib.so",
+        1536,
+        7
+      ],
+      "header.section_headers[5].body.entries[0].descriptor": [
+        null,
+        1701,
+        5
+      ],
+      "header.section_headers[7].body.entries[0].addend": [
+        19,
+        1741,
+        8
+      ],
+      "header.section_headers[8].body.entries[0].is_hidden": [
+        true
+      ],
+      "header.section_headers[9].body.first_entry.first_aux.next.name": [
+        "alias",
+        1543,
+        6
+      ],
+      "header.section_headers[9].body.first_entry.next.version_index": [
+        3,
+        1793,
+        2
+      ],
+      "header.section_headers[10].body.first_entry.next.first_aux.hash": [
+        7,
+        1881,
+        4
+      ]
+    }
+  },
+  {
+    "schema": "executable/elf",
+    "file": "full64be.elf",
+    "checks": {
+      "header.entry_point": [
+        4198400,
+        24,
+        8
+      ],
+      "header.program_headers[0].body.path_name": [
+        "/demo",
+        1432,
+        6
+      ],
+      "header.section_headers[2].body.entries[1].name": [
+        "demo",
+        1531,
+        5
+      ],
+      "header.section_headers[4].body.entries[0].value_str": [
+        "lib.so",
+        1536,
+        7
+      ],
+      "header.section_headers[5].body.entries[0].descriptor": [
+        null,
+        1701,
+        5
+      ],
+      "header.section_headers[7].body.entries[0].addend": [
+        19,
+        1741,
+        8
+      ],
+      "header.section_headers[8].body.entries[0].is_hidden": [
+        true
+      ],
+      "header.section_headers[9].body.first_entry.first_aux.next.name": [
+        "alias",
+        1543,
+        6
+      ],
+      "header.section_headers[9].body.first_entry.next.version_index": [
+        3,
+        1793,
+        2
+      ],
+      "header.section_headers[10].body.first_entry.next.first_aux.hash": [
+        7,
+        1881,
+        4
+      ]
+    }
+  },
+  {
+    "schema": "executable/elf",
+    "file": "no-sections.elf",
+    "checks": {
+      "header.entry_point": [
+        4198400
+      ]
+    }
+  },
+  {
+    "schema": "image/png",
+    "file": "color-0.png",
+    "checks": {
+      "ihdr.color_type": [
+        0,
+        25,
+        1
+      ],
+      "chunks[0].type": [
+        "sBIT"
+      ]
+    }
+  },
+  {
+    "schema": "image/png",
+    "file": "color-2.png",
+    "checks": {
+      "ihdr.color_type": [
+        2,
+        25,
+        1
+      ],
+      "chunks[0].type": [
+        "sBIT"
+      ]
+    }
+  },
+  {
+    "schema": "image/png",
+    "file": "color-3.png",
+    "checks": {
+      "ihdr.color_type": [
+        3,
+        25,
+        1
+      ],
+      "chunks[0].type": [
+        "sBIT"
+      ]
+    }
+  },
+  {
+    "schema": "image/png",
+    "file": "color-4.png",
+    "checks": {
+      "ihdr.color_type": [
+        4,
+        25,
+        1
+      ],
+      "chunks[0].type": [
+        "sBIT"
+      ]
+    }
+  },
+  {
+    "schema": "image/png",
+    "file": "color-6.png",
+    "checks": {
+      "ihdr.color_type": [
+        6,
+        25,
+        1
+      ],
+      "chunks[0].type": [
+        "sBIT"
+      ]
+    }
+  },
+  {
+    "schema": "image/png",
+    "file": "chunks.png",
+    "checks": {
+      "chunks[0].body.entries[0].r": [
+        123,
+        41,
+        1
+      ],
+      "chunks[4].body.gamma": [
+        0.5
+      ],
+      "chunks[13].body.text": [
+        "plain"
+      ],
+      "chunks[14].body.text": [
+        "payload"
+      ],
+      "chunks[18].body.delay": [
+        0.01
+      ],
+      "chunks[19].body.delay": [
+        0.5
+      ]
+    }
+  },
+  {
+    "schema": "image/png",
+    "file": "exif-le.png",
+    "checks": {
+      "chunks[0].body.exif.body.ifd0.fields[2].data.values[1]": [
+        202,
+        85,
+        2
+      ],
+      "chunks[0].body.exif.body.ifd0.fields[4].data.values[0].value": [
+        1.5
+      ],
+      "chunks[0].body.exif.body.ifd0.fields[5].data.values[0]": [
+        -1
+      ],
+      "chunks[0].body.exif.body.ifd0.fields[9].data.values[0].value": [
+        -1.5
+      ],
+      "chunks[0].body.exif.body.ifd0.fields[10].data.values[0]": [
+        2.25
+      ],
+      "chunks[0].body.exif.body.ifd0.fields[11].data.values[0]": [
+        1.5
+      ],
+      "chunks[0].body.exif.body.ifd0.fields[12].data.value": [
+        "light"
+      ],
+      "chunks[0].body.exif.body.ifd0.fields[14].sub_ifd.fields[0].gps_tag": [
+        1
+      ],
+      "chunks[0].body.exif.body.ifd0.fields[16].sub_ifd.num_fields": [
+        1
+      ]
+    }
+  },
+  {
+    "schema": "image/png",
+    "file": "exif-be.png",
+    "checks": {
+      "chunks[0].body.exif.body.ifd0.fields[2].data.values[1]": [
+        202,
+        85,
+        2
+      ],
+      "chunks[0].body.exif.body.ifd0.fields[4].data.values[0].value": [
+        1.5
+      ],
+      "chunks[0].body.exif.body.ifd0.fields[5].data.values[0]": [
+        -1
+      ],
+      "chunks[0].body.exif.body.ifd0.fields[9].data.values[0].value": [
+        -1.5
+      ],
+      "chunks[0].body.exif.body.ifd0.fields[10].data.values[0]": [
+        2.25
+      ],
+      "chunks[0].body.exif.body.ifd0.fields[11].data.values[0]": [
+        1.5
+      ],
+      "chunks[0].body.exif.body.ifd0.fields[12].data.value": [
+        "light"
+      ],
+      "chunks[0].body.exif.body.ifd0.fields[14].sub_ifd.fields[0].gps_tag": [
+        1
+      ],
+      "chunks[0].body.exif.body.ifd0.fields[16].sub_ifd.num_fields": [
+        1
+      ]
+    }
+  },
+  {
+    "schema": "image/png",
+    "file": "profile.png",
+    "checks": {
+      "chunks[0].body.profile.tag_table.tags[0].tag_data_element.tag_type": [
+        1835430961
+      ],
+      "chunks[0].body.profile.tag_table.tags[1].tag_data_element.tag_type": [
+        1835430962
+      ],
+      "chunks[0].body.profile.tag_table.tags[2].tag_data_element.tag_type": [
+        1832993312
+      ],
+      "chunks[0].body.profile.tag_table.tags[3].tag_data_element.tag_type": [
+        1835430961
+      ],
+      "chunks[0].body.profile.tag_table.tags[4].tag_data_element.tag_type": [
+        1835430962
+      ],
+      "chunks[0].body.profile.tag_table.tags[5].tag_data_element.tag_type": [
+        1832993312
+      ],
+      "chunks[0].body.profile.tag_table.tags[6].tag_data_element.tag_type": [
+        1835430961
+      ],
+      "chunks[0].body.profile.tag_table.tags[7].tag_data_element.tag_type": [
+        1835430962
+      ],
+      "chunks[0].body.profile.tag_table.tags[8].tag_data_element.tag_type": [
+        1832993312
+      ],
+      "chunks[0].body.profile.tag_table.tags[9].tag_data_element.tag_type": [
+        1482250784
+      ],
+      "chunks[0].body.profile.tag_table.tags[10].tag_data_element.tag_type": [
+        1668641398
+      ],
+      "chunks[0].body.profile.tag_table.tags[11].tag_data_element.tag_type": [
+        1668641398
+      ],
+      "chunks[0].body.profile.tag_table.tags[12].tag_data_element.tag_type": [
+        1668641398
+      ],
+      "chunks[0].body.profile.tag_table.tags[13].tag_data_element.tag_type": [
+        1885434465
+      ],
+      "chunks[0].body.profile.tag_table.tags[13].tag_data_element.tag_data.parameters.g": [
+        123
+      ],
+      "chunks[0].body.profile.tag_table.tags[14].tag_data_element.tag_type": [
+        1885434465
+      ],
+      "chunks[0].body.profile.tag_table.tags[14].tag_data_element.tag_data.parameters.g": [
+        123
+      ],
+      "chunks[0].body.profile.tag_table.tags[15].tag_data_element.tag_type": [
+        1885434465
+      ],
+      "chunks[0].body.profile.tag_table.tags[15].tag_data_element.tag_data.parameters.g": [
+        123
+      ],
+      "chunks[0].body.profile.tag_table.tags[16].tag_data_element.tag_type": [
+        1885434465
+      ],
+      "chunks[0].body.profile.tag_table.tags[16].tag_data_element.tag_data.parameters.g": [
+        123
+      ],
+      "chunks[0].body.profile.tag_table.tags[17].tag_data_element.tag_type": [
+        1885434465
+      ],
+      "chunks[0].body.profile.tag_table.tags[17].tag_data_element.tag_data.parameters.g": [
+        123
+      ],
+      "chunks[0].body.profile.tag_table.tags[18].tag_data_element.tag_type": [
+        1835430961
+      ],
+      "chunks[0].body.profile.tag_table.tags[19].tag_data_element.tag_type": [
+        1835430962
+      ],
+      "chunks[0].body.profile.tag_table.tags[20].tag_data_element.tag_type": [
+        1833058592
+      ],
+      "chunks[0].body.profile.tag_table.tags[21].tag_data_element.tag_type": [
+        1835430961
+      ],
+      "chunks[0].body.profile.tag_table.tags[22].tag_data_element.tag_type": [
+        1835430962
+      ],
+      "chunks[0].body.profile.tag_table.tags[23].tag_data_element.tag_type": [
+        1833058592
+      ],
+      "chunks[0].body.profile.tag_table.tags[24].tag_data_element.tag_type": [
+        1835430961
+      ],
+      "chunks[0].body.profile.tag_table.tags[25].tag_data_element.tag_type": [
+        1835430962
+      ],
+      "chunks[0].body.profile.tag_table.tags[26].tag_data_element.tag_type": [
+        1833058592
+      ],
+      "chunks[0].body.profile.tag_table.tags[27].tag_data_element.tag_type": [
+        1836082548
+      ],
+      "chunks[0].body.profile.tag_table.tags[28].tag_data_element.tag_type": [
+        1836082548
+      ],
+      "chunks[0].body.profile.tag_table.tags[29].tag_data_element.tag_type": [
+        1836082548
+      ],
+      "chunks[0].body.profile.tag_table.tags[30].tag_data_element.tag_type": [
+        1836082548
+      ],
+      "chunks[0].body.profile.tag_table.tags[31].tag_data_element.tag_type": [
+        1685350765
+      ],
+      "chunks[0].body.profile.tag_table.tags[32].tag_data_element.tag_type": [
+        1952807028
+      ],
+      "chunks[0].body.profile.tag_table.tags[33].tag_data_element.tag_type": [
+        1936077618
+      ],
+      "chunks[0].body.profile.tag_table.tags[34].tag_data_element.tag_type": [
+        1667789421
+      ],
+      "chunks[0].body.profile.tag_table.tags[35].tag_data_element.tag_type": [
+        1668051567
+      ],
+      "chunks[0].body.profile.tag_table.tags[36].tag_data_element.tag_type": [
+        1668051572
+      ],
+      "chunks[0].body.profile.tag_table.tags[37].tag_data_element.tag_type": [
+        1668051572
+      ],
+      "chunks[0].body.profile.tag_table.tags[38].tag_data_element.tag_type": [
+        1936287520
+      ],
+      "chunks[0].body.profile.tag_table.tags[39].tag_data_element.tag_type": [
+        1835824483
+      ],
+      "chunks[0].body.profile.tag_table.tags[39].tag_data_element.tag_data.records[0].string_data": [
+        "棱镜"
+      ],
+      "chunks[0].body.profile.tag_table.tags[40].tag_data_element.tag_type": [
+        1835824483
+      ],
+      "chunks[0].body.profile.tag_table.tags[40].tag_data_element.tag_data.records[0].string_data": [
+        "棱镜"
+      ],
+      "chunks[0].body.profile.tag_table.tags[41].tag_data_element.tag_type": [
+        1835824483
+      ],
+      "chunks[0].body.profile.tag_table.tags[41].tag_data_element.tag_data.records[0].string_data": [
+        "棱镜"
+      ],
+      "chunks[0].body.profile.tag_table.tags[42].tag_data_element.tag_type": [
+        1836082548
+      ],
+      "chunks[0].body.profile.tag_table.tags[43].tag_data_element.tag_type": [
+        1836082548
+      ],
+      "chunks[0].body.profile.tag_table.tags[44].tag_data_element.tag_type": [
+        1836082548
+      ],
+      "chunks[0].body.profile.tag_table.tags[45].tag_data_element.tag_type": [
+        1836082548
+      ],
+      "chunks[0].body.profile.tag_table.tags[46].tag_data_element.tag_type": [
+        1835430961
+      ],
+      "chunks[0].body.profile.tag_table.tags[47].tag_data_element.tag_type": [
+        1835430962
+      ],
+      "chunks[0].body.profile.tag_table.tags[48].tag_data_element.tag_type": [
+        1833058592
+      ],
+      "chunks[0].body.profile.tag_table.tags[49].tag_data_element.tag_type": [
+        1668641398
+      ],
+      "chunks[0].body.profile.tag_table.tags[50].tag_data_element.tag_type": [
+        1668641398
+      ],
+      "chunks[0].body.profile.tag_table.tags[51].tag_data_element.tag_type": [
+        1668641398
+      ],
+      "chunks[0].body.profile.tag_table.tags[52].tag_data_element.tag_type": [
+        1885434465
+      ],
+      "chunks[0].body.profile.tag_table.tags[52].tag_data_element.tag_data.parameters.g": [
+        123
+      ],
+      "chunks[0].body.profile.tag_table.tags[53].tag_data_element.tag_type": [
+        1885434465
+      ],
+      "chunks[0].body.profile.tag_table.tags[53].tag_data_element.tag_data.parameters.g": [
+        123
+      ],
+      "chunks[0].body.profile.tag_table.tags[54].tag_data_element.tag_type": [
+        1885434465
+      ],
+      "chunks[0].body.profile.tag_table.tags[54].tag_data_element.tag_data.parameters.g": [
+        123
+      ],
+      "chunks[0].body.profile.tag_table.tags[55].tag_data_element.tag_type": [
+        1885434465
+      ],
+      "chunks[0].body.profile.tag_table.tags[55].tag_data_element.tag_data.parameters.g": [
+        123
+      ],
+      "chunks[0].body.profile.tag_table.tags[56].tag_data_element.tag_type": [
+        1885434465
+      ],
+      "chunks[0].body.profile.tag_table.tags[56].tag_data_element.tag_data.parameters.g": [
+        123
+      ],
+      "chunks[0].body.profile.tag_table.tags[57].tag_data_element.tag_type": [
+        1482250784
+      ],
+      "chunks[0].body.profile.tag_table.tags[58].tag_data_element.tag_type": [
+        1668641398
+      ],
+      "chunks[0].body.profile.tag_table.tags[59].tag_data_element.tag_type": [
+        1668641398
+      ],
+      "chunks[0].body.profile.tag_table.tags[60].tag_data_element.tag_type": [
+        1668641398
+      ],
+      "chunks[0].body.profile.tag_table.tags[61].tag_data_element.tag_type": [
+        1885434465
+      ],
+      "chunks[0].body.profile.tag_table.tags[61].tag_data_element.tag_data.parameters.g": [
+        123
+      ],
+      "chunks[0].body.profile.tag_table.tags[62].tag_data_element.tag_type": [
+        1885434465
+      ],
+      "chunks[0].body.profile.tag_table.tags[62].tag_data_element.tag_data.parameters.g": [
+        123
+      ],
+      "chunks[0].body.profile.tag_table.tags[63].tag_data_element.tag_type": [
+        1885434465
+      ],
+      "chunks[0].body.profile.tag_table.tags[63].tag_data_element.tag_data.parameters.g": [
+        123
+      ],
+      "chunks[0].body.profile.tag_table.tags[64].tag_data_element.tag_type": [
+        1885434465
+      ],
+      "chunks[0].body.profile.tag_table.tags[64].tag_data_element.tag_data.parameters.g": [
+        123
+      ],
+      "chunks[0].body.profile.tag_table.tags[65].tag_data_element.tag_type": [
+        1885434465
+      ],
+      "chunks[0].body.profile.tag_table.tags[65].tag_data_element.tag_data.parameters.g": [
+        123
+      ],
+      "chunks[0].body.profile.tag_table.tags[66].tag_data_element.tag_type": [
+        1482250784
+      ],
+      "chunks[0].body.profile.tag_table.tags[67].tag_data_element.tag_type": [
+        1835360627
+      ],
+      "chunks[0].body.profile.tag_table.tags[68].tag_data_element.tag_type": [
+        1482250784
+      ],
+      "chunks[0].body.profile.tag_table.tags[69].tag_data_element.tag_type": [
+        1852009522
+      ],
+      "chunks[0].body.profile.tag_table.tags[70].tag_data_element.tag_type": [
+        1852009522
+      ],
+      "chunks[0].body.profile.tag_table.tags[71].tag_data_element.tag_type": [
+        1919120178
+      ],
+      "chunks[0].body.profile.tag_table.tags[72].tag_data_element.tag_type": [
+        1936287520
+      ],
+      "chunks[0].body.profile.tag_table.tags[73].tag_data_element.tag_type": [
+        1835430961
+      ],
+      "chunks[0].body.profile.tag_table.tags[74].tag_data_element.tag_type": [
+        1835430962
+      ],
+      "chunks[0].body.profile.tag_table.tags[75].tag_data_element.tag_type": [
+        1832993312
+      ],
+      "chunks[0].body.profile.tag_table.tags[76].tag_data_element.tag_type": [
+        1833058592
+      ],
+      "chunks[0].body.profile.tag_table.tags[77].tag_data_element.tag_type": [
+        1835430961
+      ],
+      "chunks[0].body.profile.tag_table.tags[78].tag_data_element.tag_type": [
+        1835430962
+      ],
+      "chunks[0].body.profile.tag_table.tags[79].tag_data_element.tag_type": [
+        1833058592
+      ],
+      "chunks[0].body.profile.tag_table.tags[80].tag_data_element.tag_type": [
+        1835430961
+      ],
+      "chunks[0].body.profile.tag_table.tags[81].tag_data_element.tag_type": [
+        1835430962
+      ],
+      "chunks[0].body.profile.tag_table.tags[82].tag_data_element.tag_type": [
+        1833058592
+      ],
+      "chunks[0].body.profile.tag_table.tags[83].tag_data_element.tag_type": [
+        1835824483
+      ],
+      "chunks[0].body.profile.tag_table.tags[83].tag_data_element.tag_data.records[0].string_data": [
+        "棱镜"
+      ],
+      "chunks[0].body.profile.tag_table.tags[84].tag_data_element.tag_type": [
+        1886610801
+      ],
+      "chunks[0].body.profile.tag_table.tags[85].tag_data_element.tag_type": [
+        1886611812
+      ],
+      "chunks[0].body.profile.tag_table.tags[86].tag_data_element.tag_type": [
+        1482250784
+      ],
+      "chunks[0].body.profile.tag_table.tags[87].tag_data_element.tag_type": [
+        1668641398
+      ],
+      "chunks[0].body.profile.tag_table.tags[88].tag_data_element.tag_type": [
+        1668641398
+      ],
+      "chunks[0].body.profile.tag_table.tags[89].tag_data_element.tag_type": [
+        1668641398
+      ],
+      "chunks[0].body.profile.tag_table.tags[90].tag_data_element.tag_type": [
+        1885434465
+      ],
+      "chunks[0].body.profile.tag_table.tags[90].tag_data_element.tag_data.parameters.g": [
+        123
+      ],
+      "chunks[0].body.profile.tag_table.tags[91].tag_data_element.tag_type": [
+        1885434465
+      ],
+      "chunks[0].body.profile.tag_table.tags[91].tag_data_element.tag_data.parameters.g": [
+        123
+      ],
+      "chunks[0].body.profile.tag_table.tags[92].tag_data_element.tag_type": [
+        1885434465
+      ],
+      "chunks[0].body.profile.tag_table.tags[92].tag_data_element.tag_data.parameters.g": [
+        123
+      ],
+      "chunks[0].body.profile.tag_table.tags[93].tag_data_element.tag_type": [
+        1885434465
+      ],
+      "chunks[0].body.profile.tag_table.tags[93].tag_data_element.tag_data.parameters.g": [
+        123
+      ],
+      "chunks[0].body.profile.tag_table.tags[94].tag_data_element.tag_type": [
+        1885434465
+      ],
+      "chunks[0].body.profile.tag_table.tags[94].tag_data_element.tag_data.parameters.g": [
+        123
+      ],
+      "chunks[0].body.profile.tag_table.tags[95].tag_data_element.tag_type": [
+        1936287520
+      ],
+      "chunks[0].body.profile.tag_table.tags[96].tag_data_element.tag_type": [
+        1936287520
+      ],
+      "chunks[0].body.profile.tag_table.tags[97].tag_data_element.tag_type": [
+        1835824483
+      ],
+      "chunks[0].body.profile.tag_table.tags[97].tag_data_element.tag_data.records[0].string_data": [
+        "棱镜"
+      ],
+      "chunks[0].body.profile.tag_table.tags[98].tag_data_element.tag_type": [
+        1986618743
+      ],
+      "chunks[0].body.profile.tag_table.tag_count": [
+        101
+      ]
+    }
+  },
+  {
+    "schema": "../icc-types-test",
+    "file": "icc-primitives.bin",
+    "checks": {
+      "values16.values[0]": [
+        98,
+        30,
+        2
+      ],
+      "values8.values[0]": [
+        127,
+        56,
+        1
+      ]
+    }
+  }
+]

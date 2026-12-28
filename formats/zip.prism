@@ -1,0 +1,204 @@
+# Single-volume archive. The central directory describes member extents,
+# including members whose local sizes are deferred to data descriptors.
+layout zip {
+  probe high "ZIP local header or empty archive" if available >= 4 && oneof(be(0,4),0x504b0304,0x504b0506,0x504b0606)
+  param entry_limit = 512
+  assert zip.end(root,0) "missing ZIP end record" : size >= 22
+  let start = size > 65557 ? size - 65557 : 0
+  let at = start
+  let end = size
+  while at <= size - 22 by at {
+    set at = at + scan(at,size - 21 - at,'P')
+    if at <= size - 22 && be(at,4) == 0x504b0506 && at + 22 + read(at + 20,2,1) == size {
+      # Prefer a plausible record over marker bytes in the variable comment.
+      if end == size || (read(at + 10,2,1) != 0 && read(at + 16,4,1) <= at && read(at + 12,4,1) <= at - read(at + 16,4,1)) {
+        set end = at
+      }
+    }
+    set at = at + 1
+  }
+  assert zip.end(root,start) "missing ZIP end record or invalid comment length" : end != size
+  field root.end = object(end,size - end) as eocd
+  field eocd.signature = uint(end,4,1) as _
+  field eocd.disk = uint(end + 4,2,1) as disk
+  field eocd.directory_disk = uint(end + 6,2,1) as cd_disk
+  field eocd.entries_on_disk = uint(end + 8,2,1) as local_count
+  field eocd.entry_count = uint(end + 10,2,1) as count
+  field eocd.directory_size = uint(end + 12,4,1) as cd_size
+  field eocd.directory_offset = uint(end + 16,4,1) as cd
+  field eocd.comment_length = uint(end + 20,2,1) as comment
+  if comment != 0 {
+    field eocd.comment = preview(end + 22,comment) as _
+  }
+  let cd_limit = end
+  if end >= 20 && be(end - 20,4) == 0x504b0607 {
+    field root.zip64_locator = object(end - 20,20) as locator
+    field locator.disk = uint(end - 16,4,1) as _
+    field locator.offset = uint(end - 12,8,1) as zi
+    field locator.disk_count = uint(end - 4,4,1) as disks
+    assert zip.multidisk(locator,end - 4) "single-volume ZIP required" : disks == 1 && read(end - 16,4,1) == 0
+    bounds(zi,56,end - 20)
+    assert zip.zip64(locator,zi) "bad ZIP64 end record" : be(zi,4) == 0x504b0606 && read(zi + 4,8,1) == end - 32 - zi
+    field root.zip64_end = object(zi,end - 20 - zi) as z64
+    field z64.record_size = uint(zi + 4,8,1) as _
+    field z64.disk = uint(zi + 16,4,1) as disk
+    field z64.directory_disk = uint(zi + 20,4,1) as cd_disk
+    field z64.entries_on_disk = uint(zi + 24,8,1) as local_count
+    field z64.entry_count = uint(zi + 32,8,1) as count
+    field z64.directory_size = uint(zi + 40,8,1) as cd_size
+    field z64.directory_offset = uint(zi + 48,8,1) as cd
+    set cd_limit = zi
+  }
+  assert zip.multidisk(eocd,end + 4) "single-volume ZIP required" : disk == 0 && cd_disk == 0 && local_count == count
+  assert zip.directory(eocd,end + 12) "central directory outside archive" : cd_size <= cd_limit && cd <= cd_limit - cd_size && count <= cd_size / 46
+  let shift = 0
+  if cd + cd_size != cd_limit && count > 0 && be(cd,4) != 0x504b0102 && be(cd_limit - cd_size,4) == 0x504b0102 {
+    set shift = cd_limit - cd_size - cd
+    field root.prefix = bytes(0,shift) as _
+    set cd = cd + shift
+  }
+  check zip.extent(eocd,end + 12) "directory length does not reach end record" : cd + cd_size == cd_limit
+  field root.entries = array(cd,cd_size)
+  field root.entry_count = number(cd,cd_size,count) as _
+  let i = 0
+  set at = cd
+  while i < min(count,entry_limit) by at {
+    bounds(at,46,cd + cd_size)
+    assert zip.central(entries,at) "invalid central directory entry" : be(at,4) == 0x504b0102
+    let name_len = read(at + 28,2,1)
+    let extra_len = read(at + 30,2,1)
+    let note_len = read(at + 32,2,1)
+    let next = at + 46 + name_len + extra_len + note_len
+    assert zip.central(entries,at + 28) "directory entry crosses end" : next <= cd + cd_size
+    field entries[i] = object(at,next - at) as entry
+    field entry.version_made_by = uint(at + 4,2,1) as _
+    field entry.version_needed = uint(at + 6,2,1) as _
+    field entry.flags = uint(at + 8,2,1) as flags
+    field entry.encrypted = bits(at + 8,7,1) as _
+    field entry.method = uint(at + 10,2,1) as method
+    field entry.time = uint(at + 12,2,1) as _
+    field entry.date = uint(at + 14,2,1) as _
+    field entry.crc32 = uint(at + 16,4,1) as checksum
+    field entry.name_length = uint(at + 28,2,1) as _
+    field entry.extra_length = uint(at + 30,2,1) as _
+    field entry.comment_length = uint(at + 32,2,1) as _
+    field entry.start_disk = uint(at + 34,2,1) as part
+    field entry.internal_attributes = uint(at + 36,2,1) as _
+    field entry.external_attributes = uint(at + 38,4,1) as _
+    field entry.name = preview(at + 46,name_len) as _
+    if note_len > 0 {
+      field entry.comment = preview(next - note_len,note_len) as _
+    }
+    let x = at + 46 + name_len
+    let xstop = x + extra_len
+    let large = 0
+    let large_end = 0
+    if extra_len > 0 {
+      field entry.extra = array(x,extra_len) as extras
+      let k = 0
+      while x < xstop by x {
+        bounds(x,4,xstop)
+        let len = read(x + 2,2,1)
+        bounds(x + 4,len,xstop)
+        field extras[k] = object(x,len + 4) as part_field
+        field part_field.tag = uint(x,2,1) as tag
+        field part_field.length = uint(x + 2,2,1) as _
+        field part_field.data = bytes(x + 4,len) as _
+        if tag == 1 {
+          set large = x + 4
+          set large_end = large + len
+        }
+        set x = x + 4 + len
+        set k = k + 1
+      }
+    }
+    # ZIP64 extra values occur only for saturated fields, in this order.
+    let long_sizes = false
+    if read(at + 24,4,1) == 0xffffffff {
+      bounds(large,8,large_end)
+      field entry.uncompressed_size = uint(large,8,1) as original
+      set large = large + 8
+      set long_sizes = true
+    } else {
+      field entry.uncompressed_size = uint(at + 24,4,1) as original
+    }
+    if read(at + 20,4,1) == 0xffffffff {
+      bounds(large,8,large_end)
+      field entry.compressed_size = uint(large,8,1) as packed
+      set large = large + 8
+      set long_sizes = true
+    } else {
+      field entry.compressed_size = uint(at + 20,4,1) as packed
+    }
+    if read(at + 42,4,1) == 0xffffffff {
+      bounds(large,8,large_end)
+      field entry.local_offset = uint(large,8,1) as local
+      set large = large + 8
+    } else {
+      field entry.local_offset = uint(at + 42,4,1) as local
+    }
+    if part == 0xffff {
+      bounds(large,4,large_end)
+      field entry.start_disk_64 = uint(large,4,1) as part
+    }
+    assert zip.multidisk(entry,at + 34) "single-volume ZIP required" : part == 0
+    set local = local + shift
+    call local_record
+    set i = i + 1
+    set at = next
+  }
+  if i < count {
+    field root.unparsed = bytes(at,cd + cd_size - at) as _
+    info zip.limit(entries,at) "entry preview limit reached" : true
+  } else if at < cd + cd_size && cd + cd_size - at >= 6 && be(at,4) == 0x504b0505 {
+    field root.directory_signature = bytes(at,cd + cd_size - at) as _
+    check zip.extent(entries,at) "invalid directory signature length" : at + 6 + read(at + 4,2,1) == cd + cd_size
+  } else {
+    check zip.count(entries,at) "unaccounted directory bytes" : at == cd + cd_size
+  }
+}
+
+rule local_record {
+  bounds(local,30,cd)
+  assert zip.local(entry,local) "invalid local header signature" : be(local,4) == 0x504b0304
+  let ln = read(local + 26,2,1)
+  let lx = read(local + 28,2,1)
+  let data_at = local + 30 + ln + lx
+  bounds(data_at,packed,cd)
+  field entry.local = object(local,data_at - local) as lh
+  link(lh,entry,"described_by")
+  field lh.version = uint(local + 4,2,1) as _
+  field lh.flags = uint(local + 6,2,1) as _
+  field lh.method = uint(local + 8,2,1) as _
+  field lh.crc32 = uint(local + 14,4,1) as lc
+  field lh.compressed_size = uint(local + 18,4,1) as lp
+  field lh.uncompressed_size = uint(local + 22,4,1) as lu
+  field lh.name = preview(local + 30,ln) as _
+  field lh.extra = bytes(local + 30 + ln,lx) as _
+  check zip.name(lh,local + 26) "filename differs between headers" : ln == name_len && same(local + 30,at + 46,ln)
+  check zip.local(lh,local + 6) "flags or method differ between headers" : flags == read(local + 6,2,1) && method == read(local + 8,2,1)
+  if (flags & 8) == 0 {
+    check zip.sizes(lh,local + 14) "checksum or sizes differ between headers" : lc == checksum && (lp == packed || lp == 0xffffffff) && (lu == original || lu == 0xffffffff)
+  } else {
+    let dd = data_at + packed
+    let w = long_sizes || lp == 0xffffffff || lu == 0xffffffff ? 8 : 4
+    bounds(dd,4,cd)
+    if be(dd,4) == 0x504b0708 && (checksum != 0x08074b50 || (dd + 8 <= cd && read(dd + 4,4,1) == checksum)) {
+      field entry.descriptor_signature = uint(dd,4,1) as _
+      set dd = dd + 4
+    }
+    bounds(dd,4 + 2 * w,cd)
+    field entry.descriptor = object(dd,4 + 2 * w) as descriptor
+    field descriptor.crc32 = uint(dd,4,1) as lc
+    field descriptor.compressed_size = uint(dd + 4,w,1) as lp
+    field descriptor.uncompressed_size = uint(dd + 4 + w,w,1) as lu
+    check zip.descriptor(descriptor,dd) "data descriptor disagrees with directory" : checksum == lc && lp == packed && lu == original
+  }
+  field entry.data = bytes(data_at,packed) as _
+  if (flags & 1) == 0 && method == 0 {
+    check zip.stored(entry,data_at) "stored member sizes or CRC-32 mismatch" : packed == original && crc(data_at,packed,0xedb88320,0xffffffff,0xffffffff) == checksum
+    field entry.content_checked = bool(at + 10,2,true) as _
+  } else {
+    field entry.content_checked = bool(at + 10,2,false) as _
+  }
+}

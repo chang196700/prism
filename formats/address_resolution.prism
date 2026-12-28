@@ -1,0 +1,28 @@
+rule address_message {
+  bounds(base,8,stop)
+  field owner.hardware_type = uint(base,2,0) as _
+  field owner.protocol_type = uint(base + 2,2,0) as _
+  field owner.hardware_length = uint(base + 4,1,0) as hl
+  field owner.protocol_length = uint(base + 5,1,0) as pl
+  field owner.opcode = uint(base + 6,2,0) as _
+  assert arp.length(owner,base + 4) "zero-length ARP address" : hl > 0 && pl > 0
+  bounds(base,8 + 2 * (hl + pl),stop)
+  check arp.addresses(owner,base + 4) "inconsistent ARP address widths" : (be(base,2) != 1 || hl == 6) && (be(base + 2,2) != 0x800 || pl == 4)
+  if hl == 6 {
+    field owner.sender_hardware = hexstr(base + 8,hl,1) as _
+    field owner.target_hardware = hexstr(base + 8 + hl + pl,hl,1) as _
+  } else {
+    field owner.sender_hardware = bytes(base + 8,hl) as _
+    field owner.target_hardware = bytes(base + 8 + hl + pl,hl) as _
+  }
+  if pl == 4 && be(base + 2,2) == 0x800 {
+    field owner.sender_protocol = dotted(base + 8 + hl,pl) as _
+    field owner.target_protocol = dotted(base + 8 + 2 * hl + pl,pl) as _
+  } else {
+    field owner.sender_protocol = bytes(base + 8 + hl,pl) as _
+    field owner.target_protocol = bytes(base + 8 + 2 * hl + pl,pl) as _
+  }
+  if stop > base + 8 + 2 * (hl + pl) {
+    field owner.padding = bytes(base + 8 + 2 * (hl + pl),stop - base - 8 - 2 * (hl + pl)) as _
+  }
+}

@@ -1,0 +1,56 @@
+[package]
+name = "prism-capi"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[features]
+default = ["host", "all"]
+all = [
+    "prism-formats/all", "elf", "png", "net", "modbus", "json", "macho", "pe", "wasm",
+    "zip", "gzip", "tar", "jpeg", "bmp", "gif", "wav", "webp", "ethernet", "arp", "ipv6",
+    "udp", "icmp", "icmpv6", "dns", "pcap", "pcapng", "modbus-tcp", "uf2", "dtb",
+    "uimage",
+]
+elf = ["prism-formats/elf", "prism?/elf"]
+macho = ["prism-formats/macho", "prism?/macho"]
+png = ["prism-formats/png", "prism?/png"]
+net = ["prism-formats/net", "prism?/net", "ipv4", "tcp"]
+ipv4 = ["prism-formats/ipv4", "prism?/ipv4"]
+tcp = ["prism-formats/tcp", "prism?/tcp"]
+pe = ["prism-formats/pe", "prism?/pe"]
+wasm = ["prism-formats/wasm", "prism?/wasm"]
+zip = ["prism-formats/zip", "prism?/zip"]
+gzip = ["prism-formats/gzip", "prism?/gzip"]
+tar = ["prism-formats/tar", "prism?/tar"]
+jpeg = ["prism-formats/jpeg", "prism?/jpeg"]
+bmp = ["prism-formats/bmp", "prism?/bmp"]
+gif = ["prism-formats/gif", "prism?/gif"]
+wav = ["prism-formats/wav", "prism?/wav"]
+webp = ["prism-formats/webp", "prism?/webp"]
+ethernet = ["prism-formats/ethernet", "prism?/ethernet"]
+arp = ["prism-formats/arp", "prism?/arp"]
+ipv6 = ["prism-formats/ipv6", "prism?/ipv6"]
+udp = ["prism-formats/udp", "prism?/udp"]
+icmp = ["prism-formats/icmp", "prism?/icmp"]
+icmpv6 = ["prism-formats/icmpv6", "prism?/icmpv6"]
+dns = ["prism-formats/dns", "prism?/dns"]
+pcap = ["prism-formats/pcap", "prism?/pcap"]
+pcapng = ["prism-formats/pcapng", "prism?/pcapng"]
+modbus-tcp = ["prism-formats/modbus-tcp", "prism?/modbus-tcp"]
+uf2 = ["prism-formats/uf2", "prism?/uf2"]
+dtb = ["prism-formats/dtb", "prism?/dtb"]
+uimage = ["prism-formats/uimage", "prism?/uimage"]
+modbus = ["prism-formats/modbus", "prism?/modbus"]
+json = ["prism-formats/json", "prism?/json"]
+host = ["dep:prism", "prism/schema", "dep:serde_json"]
+
+[dependencies]
+prism-core.workspace = true
+prism-formats.workspace = true
+prism = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }

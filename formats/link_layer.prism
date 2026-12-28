@@ -1,0 +1,60 @@
+# LINKTYPE_ETHERNET, RAW, IPV4, IPV6 and Linux cooked captures.
+rule link_packet {
+  let parent = root
+  let etype = 0
+  if media == 1 {
+    bounds(base,14,stop)
+    field stack.ethernet = object(base,14) as parent
+    field parent.dst = hexstr(base,6,1) as _
+    field parent.src = hexstr(base + 6,6,1) as _
+    let origin = base
+    set base = base + 12
+    if oneof(be(base,2),0x8100,0x88a8,0x9100) {
+      field parent.vlans = array(base,0) as tags
+      let tag_no = 0
+      while oneof(be(base,2),0x8100,0x88a8,0x9100) by base {
+        bounds(base,6,stop)
+        field tags[tag_no] = object(base,4) as tag
+        field tag.tpid = uint(base,2,0) as _
+        field tag.priority = bits(base + 2,0,3) as _
+        field tag.drop_eligible = bits(base + 2,3,1) as _
+        field tag.id = bits(base + 2,4,12) as _
+        check ethernet.vlan(tag,base + 2) "reserved VLAN identifier" : (be(base + 2,2) & 4095) != 4095
+        set tag_no = tag_no + 1
+        set base = base + 4
+      }
+      finish(tags,origin + 12,base - origin - 12)
+    }
+    field parent.ethertype = uint(base,2,0) as etype
+    set base = base + 2
+    finish(parent,origin,base - origin)
+    check ethernet.length(parent,base - 2) "invalid type or IEEE 802.3 payload length" : etype >= 1536 || (etype <= 1500 && etype <= stop - base)
+  } else if oneof(media,113,276) {
+    set origin = media == 113 ? 16 : 20
+    bounds(base,origin,stop)
+    field stack.cooked = object(base,origin) as parent
+    field parent.protocol = uint(base + (media == 113 ? 14 : 0),2,0) as etype
+    if media == 276 {
+      field parent.interface = uint(base + 4,4,0) as _
+      field parent.packet_type = uint(base + 10,1,0) as _
+    } else {
+      field parent.packet_type = uint(base,2,0) as _
+    }
+    set base = base + origin
+  } else if oneof(media,101,228,229) {
+    bounds(base,1,stop)
+    set etype = media == 101 ? (byte(base) >> 4) : (media == 228 ? 4 : 6)
+    assert net.version(stack,base) "no IPv4 or IPv6 packet at raw link" : oneof(etype,4,6)
+    set etype = etype == 4 ? 0x800 : 0x86dd
+  }
+  if oneof(etype,0x0800,0x86dd) {
+    let v6 = etype == 0x86dd
+    call internet_packet
+  } else if etype == 0x0806 {
+    field stack.arp = object(base,stop - base) as owner
+    link(owner,parent,"encapsulated_by")
+    call address_message
+  } else {
+    field stack.payload = bytes(base,stop - base) as _
+  }
+}

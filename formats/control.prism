@@ -1,0 +1,38 @@
+rule control_message {
+  bounds(off,4,off + length)
+  field owner.type = uint(off,1,0) as ct
+  field owner.code = uint(off + 1,1,0) as cc
+  field owner.checksum = uint(off + 2,2,0) as _
+  if v6 && !has_ip {
+    warn icmp.no_pseudoheader(owner,off + 2) "ICMPv6 checksum needs IP addresses" : true
+  } else {
+    check icmp.checksum(owner,off + 2) "ICMP checksum mismatch" : sum16(off,length,seed) == 65535
+  }
+  if v6 ? oneof(ct,128,129) : oneof(ct,0,8) {
+    bounds(off,8,off + length)
+    check icmp.code(owner,off + 1) "invalid echo code" : cc == 0
+    field owner.identifier = uint(off + 4,2,0) as _
+    field owner.sequence = uint(off + 6,2,0) as _
+    field owner.data = bytes(off + 8,length - 8) as _
+  } else if v6 && oneof(ct,135,136) {
+    bounds(off,24,off + length)
+    check icmp.code(owner,off + 1) "invalid neighbor discovery code" : cc == 0
+    field owner.flags = uint(off + 4,4,0) as _
+    field owner.target = hexstr(off + 8,16,2) as _
+    field owner.options = bytes(off + 24,length - 24) as _
+  } else if v6 ? between(ct,1,4) : oneof(ct,3,4,5,11,12) {
+    bounds(off,8,off + length)
+    if v6 && ct == 2 {
+      field owner.mtu = uint(off + 4,4,0) as _
+    } else if !v6 && ct == 3 && cc == 4 {
+      field owner.mtu = uint(off + 6,2,0) as _
+    } else if !v6 && ct == 5 {
+      field owner.gateway = dotted(off + 4,4) as _
+    } else {
+      field owner.parameter = uint(off + 4,4,0) as _
+    }
+    field owner.original_packet = bytes(off + 8,length - 8) as _
+  } else {
+    field owner.data = bytes(off + 4,length - 4) as _
+  }
+}

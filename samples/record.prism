@@ -1,0 +1,9 @@
+# Small custom format for SDK and CLI examples.
+layout demo-record {
+  probe medium "PR record prefix" if available >= 2 && be(0,2) == 'PR'
+  field root.signature = bytes(0,2)
+  check demo.signature(last,0) "expected PR" : be(0,2) == 'PR'
+  field root.length = uint(2,2,0)
+  field root.payload = bytes(4,length)
+  check demo.length(payload,2) "unexpected trailing bytes" : size == 4 + length
+}

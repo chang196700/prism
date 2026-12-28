@@ -1,0 +1,66 @@
+layout pcap {
+  import link_layer
+  import address_resolution
+  import internet
+  import network
+  import datagrams
+  import dns_message
+  import control
+  probe high "libpcap microsecond or nanosecond magic" if available >= 4 && oneof(be(0,4),0xa1b2c3d4,0xd4c3b2a1,0xa1b23c4d,0x4d3cb2a1)
+  param decode_dns = 1
+  param decode_packets = 1
+  param packet_limit = 512
+  field root.header = object(0,24)
+  field header.magic = uint(0,4,0) as magic
+  assert pcap.magic(header,0) "unrecognized pcap magic" : oneof(magic,0xa1b2c3d4,0xd4c3b2a1,0xa1b23c4d,0x4d3cb2a1)
+  field header.little_endian = bool(0,4,oneof(magic,0xd4c3b2a1,0x4d3cb2a1)) as le
+  field header.nanoseconds = bool(0,4,oneof(magic,0xa1b23c4d,0x4d3cb2a1)) as nano
+  field header.major = uint(4,2,le) as _
+  field header.minor = uint(6,2,le) as _
+  field header.reserved1 = uint(8,4,le) as _
+  field header.reserved2 = uint(12,4,le) as _
+  field header.snaplen = uint(16,4,le) as snap
+  field header.network = uint(20,4,le) as net
+  field header.linktype = number(20,4,net & 0xffff) as media
+  let trailer = (net & 0x04000000) != 0 ? (net >> 28) * 2 : 0
+  check pcap.version(header,4) "expected pcap version 2.4" : read(4,2,le) == 2 && read(6,2,le) == 4
+  check pcap.snaplen(header,16) "zero capture snapshot length" : snap != 0
+  field root.packets = array(24,size - 24)
+  let cp = 24
+  let ci = 0
+  while cp < size && ci < packet_limit by cp {
+    bounds(cp,16)
+    let cap = read(cp + 8,4,le)
+    bounds(cp + 16,cap)
+    field packets[ci] = object(cp,16 + cap) as stack
+    field stack.ts_sec = uint(cp,4,le) as _
+    field stack.ts_fraction = uint(cp + 4,4,le) as _
+    field stack.captured_length = uint(cp + 8,4,le) as _
+    field stack.original_length = uint(cp + 12,4,le) as wire
+    check pcap.time(stack,cp + 4) "timestamp fraction out of range" : read(cp + 4,4,le) < (nano ? 1000000000 : 1000000)
+    check pcap.length(stack,cp + 8) "capture length exceeds snaplen or original length" : cap <= wire && cap <= snap
+    let base = cp + 16
+    let stop = base + cap
+    field stack.data = bytes(base,cap) as _
+    if cap < wire {
+      info capture.partial(stack,base) "capture was truncated by recorder" : true
+    } else if decode_packets && cap > 0 {
+      if trailer <= cap {
+        set stop = stop - trailer
+        if trailer > 0 {
+          field stack.fcs = bytes(stop,trailer) as _
+        }
+        attempt link_packet
+      } else {
+        check pcap.fcs(stack,base) "frame check sequence exceeds captured data" : false
+      }
+    }
+    set ci = ci + 1
+    set cp = cp + 16 + cap
+  }
+  field root.packet_count = number(24,cp - 24,ci) as _
+  if cp < size {
+    field root.unparsed = bytes(cp,size - cp) as _
+    info capture.limit(packets,cp) "record preview limit reached" : true
+  }
+}

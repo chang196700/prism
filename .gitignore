@@ -1,0 +1,9 @@
+/target/
+**/target/
+.DS_Store
+/fuzz/artifacts/
+/fuzz/corpus/
+*.profraw
+__pycache__/
+
+/dist/

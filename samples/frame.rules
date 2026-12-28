@@ -1,0 +1,3 @@
+# Optional static checks shared by both descriptions.
+require length_ok: byte_len(payload) == length
+require flag_ok: flags == 10

@@ -1,0 +1,15 @@
+layout ipv4 {
+  import internet
+  import network
+  import datagrams
+  import dns_message
+  import control
+  param decode_dns = 1
+  let stack = root
+  let base = 0
+  let stop = size
+  let parent = root
+  let owner = root
+  let v6 = false
+  call internet_packet
+}

@@ -1,0 +1,89 @@
+# RFC 1952. An uncompressed block stream can be checked without an inflater.
+layout gzip {
+  probe high "gzip DEFLATE header" if available >= 4 && be(0,3) == 0x1f8b08 && (byte(3) & 0xe0) == 0
+  bounds(0,20)
+  field root.header = object(0,10)
+  field header.magic = uint(0,2,0) as sig
+  field header.method = uint(2,1,0)
+  assert gzip.signature(header,0) "expected gzip DEFLATE member" : sig == 0x1f8b && method == 8
+  field header.flags = uint(3,1,0)
+  check gzip.flags(header,3) "reserved gzip flags set" : (flags & 0xe0) == 0
+  field header.mtime = uint(4,4,1) as _
+  field header.xfl = uint(8,1,0) as _
+  field header.os = uint(9,1,0) as _
+  let p = 10
+  let end = size - 8
+  if flags & 4 {
+    bounds(p,2,end)
+    field header.extra_length = uint(p,2,1) as extra
+    set p = p + 2
+    bounds(p,extra,end)
+    let stop = p + extra
+    field header.extra = array(p,extra) as fields
+    let i = 0
+    while p < stop by p {
+      bounds(p,4,stop)
+      let len = read(p + 2,2,1)
+      bounds(p + 4,len,stop)
+      field fields[i] = object(p,4 + len) as sub
+      field sub.id = preview(p,2) as _
+      field sub.length = uint(p + 2,2,1) as _
+      field sub.data = bytes(p + 4,len) as _
+      set p = p + 4 + len
+      set i = i + 1
+    }
+  }
+  if flags & 8 {
+    let n = scan(p,end - p,0)
+    assert gzip.text(header,p) "missing filename terminator" : n < end - p
+    field header.name = preview(p,n) as _
+    set p = p + n + 1
+  }
+  if flags & 16 {
+    set n = scan(p,end - p,0)
+    assert gzip.text(header,p) "missing comment terminator" : n < end - p
+    field header.comment = preview(p,n) as _
+    set p = p + n + 1
+  }
+  if flags & 2 {
+    bounds(p,2,end)
+    field header.crc16 = uint(p,2,1) as hcrc
+    check gzip.header_crc(header,p) "gzip header CRC-16 mismatch" : (crc(0,p,0xedb88320,0xffffffff,0xffffffff) & 65535) == hcrc
+    set p = p + 2
+  }
+  finish(header,0,p)
+  bounds(p,2,end)
+  field root.deflate = bytes(p,end - p) as stream
+  field root.trailer = object(end,8) as trailer
+  field trailer.crc32 = uint(end,4,1) as expected
+  field trailer.isize = uint(end + 4,4,1) as isize
+  let stored = true
+  let done = false
+  let acc = 0xffffffff
+  let out_len = 0
+  while !done && stored && p < end by p {
+    let block = byte(p)
+    set done = block & 1
+    assert gzip.deflate(stream,p) "reserved DEFLATE block type" : (block & 6) != 6
+    set stored = (block & 6) == 0
+    if stored {
+      bounds(p,5,end)
+      set n = read(p + 1,2,1)
+      check gzip.stored(stream,p + 1) "DEFLATE stored length complement mismatch" : (n ^ read(p + 3,2,1)) == 65535
+      bounds(p + 5,n,end)
+      set acc = crc(p + 5,n,0xedb88320,acc,0)
+      set out_len = out_len + n
+      set p = p + 5 + n
+    } else {
+      set p = p + 1
+    }
+  }
+  field root.content_checked = bool(end,8,stored && done && p == end) as _
+  if stored && p == end {
+    check gzip.final(stream,p) "missing final DEFLATE block" : done
+    check gzip.data_crc(trailer,end) "gzip data CRC-32 mismatch" : (acc ^ 0xffffffff) == expected
+    check gzip.size(trailer,end + 4) "gzip output size mismatch" : (out_len & 0xffffffff) == isize
+  } else {
+    info gzip.opaque(stream,p) "compressed or concatenated data needs full decompression to validate" : true
+  }
+}

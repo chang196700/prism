@@ -1,0 +1,156 @@
+layout jpeg {
+  probe high "JPEG SOI and marker" if available >= 4 && be(0,3) == 0xffd8ff && (byte(3) >= 0xc0 || byte(3) == 1)
+  field root.soi = uint(0,2,0) as signature
+  assert jpeg.magic(last,0) "missing JPEG SOI" : signature == 0xffd8
+  let p = 2
+  let end = false
+  let i = 0
+  let scans = 0
+  let frames = 0
+  let seen_dnl = false
+  let needs_dnl = false
+  field root.segments = array(2,0)
+  while !end && p < size by p {
+    let at = p
+    assert jpeg.prefix(segments,p) "missing JPEG marker prefix" : byte(p) == 255
+    set p = skip(p,255)
+    field segments[i] = object(at,p + 1 - at) as seg
+    field seg.marker = uint(p,1,0) as tag
+    assert jpeg.marker(seg,p) "unexpected JPEG marker" : tag == 1 || (tag >= 0xc0 && !between(tag,0xd0,0xd8))
+    set p = p + 1
+    if tag == 0xd9 {
+      set end = true
+    } else if tag != 1 {
+      field seg.length = uint(p,2,0) as n
+      assert jpeg.length(seg,p) "JPEG marker length below two" : n >= 2
+      bounds(p,n)
+      let d = p + 2
+      set p = p + n
+      field seg.data = bytes(d,n - 2) as _
+      if between(tag,0xc0,0xcf) && !oneof(tag,0xc4,0xc8,0xcc) {
+        bounds(d,6,p)
+        field root.frame = object(d,n - 2) as frame
+        link(frame,seg,"stored_in")
+        field frame.encoding = uint(d - 3,1,0) as _
+        field frame.precision = uint(d,1,0) as precision
+        field frame.height = uint(d + 1,2,0) as height
+        field frame.width = uint(d + 3,2,0) as width
+        field frame.component_count = uint(d + 5,1,0) as count
+        set needs_dnl = needs_dnl || height == 0
+        check jpeg.frame(frame,d) "invalid JPEG width or precision" : width > 0 && between(precision,2,16) && (tag != 0xc0 || precision == 8)
+        assert jpeg.components(frame,d + 5) "incorrect frame component count or length" : count > 0 && n == 8 + 3 * count
+        field frame.components = array(d + 6,count * 3) as components
+        let j = 0
+        while j < count by j {
+          let pos = d + 6 + j * 3
+          field components[j] = object(pos,3) as comp
+          field comp.id = uint(pos,1,0) as _
+          field comp.horizontal = bits(pos + 1,0,4) as h
+          field comp.vertical = bits(pos + 1,4,4) as v
+          field comp.quantization_table = uint(pos + 2,1,0) as tq
+          check jpeg.sampling(comp,pos + 1) "invalid sampling factors or table index" : between(h,1,4) && between(v,1,4) && tq < 4
+          set j = j + 1
+        }
+        set frames = frames + 1
+      } else if tag == 0xda {
+        check jpeg.order(seg,d) "SOS precedes frame header" : frames > 0
+        bounds(d,4,p)
+        field seg.component_count = uint(d,1,0) as count
+        assert jpeg.scan(seg,d) "invalid scan component count or length" : between(count,1,4) && n == 6 + 2 * count
+        field seg.selectors = bytes(d + 1,2 * count) as _
+        field seg.spectral_start = uint(p - 3,1,0) as _
+        field seg.spectral_end = uint(p - 2,1,0) as _
+        field seg.approximation = uint(p - 1,1,0) as _
+        call entropy
+        set scans = scans + 1
+      } else if oneof(tag,0xdb,0xc4) {
+        call tables
+      } else if tag == 0xdd {
+        assert jpeg.dri(seg,d) "invalid restart interval length" : n == 4
+        field seg.restart_interval = uint(d,2,0) as _
+      } else if tag == 0xdc {
+        assert jpeg.dnl(seg,d) "invalid number of lines" : n == 4 && be(d,2) > 0
+        field seg.lines = uint(d,2,0) as _
+        set seen_dnl = true
+      } else if tag == 0xe0 && n >= 7 && be(d,5) == 0x4a46494600 {
+        bounds(d,14,p)
+        field seg.identifier = preview(d,4) as _
+        field seg.version = dotted(d + 5,2) as _
+        field seg.density_units = uint(d + 7,1,0) as _
+        field seg.x_density = uint(d + 8,2,0) as _
+        field seg.y_density = uint(d + 10,2,0) as _
+        field seg.thumbnail_width = uint(d + 12,1,0) as tw
+        field seg.thumbnail_height = uint(d + 13,1,0) as th
+        bounds(d + 14,3 * tw * th,p)
+        field seg.thumbnail = bytes(d + 14,3 * tw * th) as _
+      } else if tag == 0xe1 && n >= 8 && be(d,6) == 0x457869660000 {
+        field seg.identifier = preview(d,4) as _
+        field seg.tiff = bytes(d + 6,n - 8) as _
+      } else if tag == 0xfe {
+        field seg.comment = preview(d,n - 2) as _
+      }
+    }
+    finish(seg,at,p - at)
+    set i = i + 1
+  }
+  finish(segments,2,p - 2)
+  field root.scan_count = number(2,p - 2,scans) as _
+  assert jpeg.eoi(segments,p) "missing JPEG EOI" : end
+  check jpeg.required(segments,2) "missing frame or scan" : frames > 0 && scans > 0
+  check jpeg.height(segments,2) "zero frame height without a DNL marker" : !needs_dnl || seen_dnl
+  if p < size {
+    field root.trailing = bytes(p,size - p) as _
+  }
+}
+
+rule tables {
+  let q = d
+  let k = 0
+  field seg.tables = array(q,p - q) as tables
+  while q < p by q {
+    let from = q
+    field tables[k] = object(q,0) as tab
+    field tab.id = bits(q,4,4) as code
+    if tag == 0xdb {
+      field tab.precision = bits(q,0,4) as wide
+      assert jpeg.quantization(tab,q) "invalid quantization table" : code < 4 && wide < 2
+      let len = wide ? 128 : 64
+      bounds(q + 1,len,p)
+      field tab.values = bytes(q + 1,len) as _
+      set q = q + 1 + len
+    } else {
+      field tab.class = bits(q,0,4) as kind
+      bounds(q,17,p)
+      field tab.counts = bytes(q + 1,16) as _
+      let symbols = sum8(q + 1,16)
+      assert jpeg.huffman(tab,q) "invalid Huffman table" : code < 4 && kind < 2 && symbols <= 256
+      bounds(q + 17,symbols,p)
+      field tab.symbols = bytes(q + 17,symbols) as _
+      set q = q + 17 + symbols
+    }
+    finish(tab,from,q - from)
+    set k = k + 1
+  }
+  check jpeg.table(seg,d) "empty JPEG table segment" : k > 0
+}
+
+rule entropy {
+  let begin = p
+  let restarts = 0
+  let done = false
+  let cursor = p
+  while !done by cursor {
+    set cursor = cursor + scan(cursor,size - cursor,255)
+    set p = cursor
+    set cursor = skip(cursor,255)
+    let marker = byte(cursor)
+    if between(marker,0xd0,0xd7) {
+      set restarts = restarts + 1
+    } else if marker != 0 {
+      set done = true
+    }
+    set cursor = cursor + 1
+  }
+  field seg.entropy_data = bytes(begin,p - begin) as _
+  field seg.restart_count = number(begin,p - begin,restarts) as _
+}

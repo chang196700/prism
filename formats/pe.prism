@@ -1,0 +1,367 @@
+# Windows PE images only. DOS stubs, COFF objects and NE files are not PE.
+layout pe {
+  probe high "MZ and PE signature at e_lfanew" if available >= 64 && be(0,2) == 'MZ' && between(read(60,4,1),64,available - 4) && be(read(60,4,1),4) == 0x50450000
+  param import_limit = 128
+  param symbol_limit = 32
+  field root.dos = object(0,min(size,64))
+  field dos.magic = preview(0,2) as _
+  assert pe.dos(dos,0) "missing DOS signature" : be(0,2) == 'MZ'
+  field dos.e_lfanew = uint(60,4,1) as h
+  assert pe.offset(dos,60) "PE header overlaps DOS header" : h >= 64
+  bounds(h,24)
+  if h > 64 {
+    field root.stub = bytes(64,h - 64) as _
+  }
+  field root.header = object(h,24)
+  field header.signature = uint(h,4,1)
+  assert pe.signature(header,h) "missing PE signature" : signature == 0x4550
+  field header.machine = uint(h + 4,2,1)
+  if machine == 0x14c {
+    field header.architecture = text(h + 4,2,"i386") as _
+  } else if machine == 0x8664 {
+    field header.architecture = text(h + 4,2,"x86_64") as _
+  } else if machine == 0xaa64 {
+    field header.architecture = text(h + 4,2,"arm64") as _
+  } else if oneof(machine,0x1c0,0x1c2,0x1c4) {
+    field header.architecture = text(h + 4,2,"arm") as _
+  } else if machine == 0xa641 {
+    field header.architecture = text(h + 4,2,"arm64ec") as _
+  } else if machine == 0xa64e {
+    field header.architecture = text(h + 4,2,"arm64x") as _
+  } else if machine == 0x200 {
+    field header.architecture = text(h + 4,2,"ia64") as _
+  } else if machine == 0x5064 {
+    field header.architecture = text(h + 4,2,"riscv64") as _
+  } else {
+    field header.architecture = text(h + 4,2,"unknown") as _
+  }
+  field header.number_of_sections = uint(h + 6,2,1) as count
+  field header.timestamp = uint(h + 8,4,1) as _
+  field header.symbol_table_offset = uint(h + 12,4,1) as sym
+  field header.number_of_symbols = uint(h + 16,4,1) as nsyms
+  field header.optional_header_size = uint(h + 20,2,1) as opt_size
+  field header.characteristics = uint(h + 22,2,1) as flags
+  field header.is_dll = bits(h + 23,2,1) as _
+  check pe.sections(header,h + 6) "empty PE section table" : count != 0
+  check pe.image(header,h + 22) "executable image flag is missing" : (flags & 2) != 0
+  let opt = h + 24
+  let table = opt + opt_size
+  field root.optional = object(opt,opt_size)
+  assert pe.optional(optional,opt) "optional header too short" : opt_size >= 2
+  field optional.magic = uint(opt,2,1)
+  assert pe.width(optional,opt) "expected PE32 or PE32+ optional header" : oneof(magic,0x10b,0x20b)
+  let width = magic == 0x20b ? 8 : 4
+  let fixed = width == 8 ? 112 : 96
+  assert pe.optional(optional,opt) "optional header too short" : opt_size >= fixed
+  if width == 8 {
+    field optional.kind = text(opt,2,"PE32+") as _
+  } else {
+    field optional.kind = text(opt,2,"PE32") as _
+  }
+  field optional.major_linker_version = uint(opt + 2,1,1) as _
+  field optional.minor_linker_version = uint(opt + 3,1,1) as _
+  field optional.size_of_code = uint(opt + 4,4,1) as _
+  field optional.initialized_data_size = uint(opt + 8,4,1) as _
+  field optional.uninitialized_data_size = uint(opt + 12,4,1) as _
+  field optional.address_of_entry_point = uint(opt + 16,4,1) as entry
+  field optional.base_of_code = uint(opt + 20,4,1) as _
+  if width == 4 {
+    field optional.base_of_data = uint(opt + 24,4,1) as _
+  }
+  field optional.image_base = uint(opt + 32 - width,width,1) as _
+  field optional.section_alignment = uint(opt + 32,4,1) as sa
+  field optional.file_alignment = uint(opt + 36,4,1) as fa
+  field optional.major_os_version = uint(opt + 40,2,1) as _
+  field optional.minor_os_version = uint(opt + 42,2,1) as _
+  field optional.major_image_version = uint(opt + 44,2,1) as _
+  field optional.minor_image_version = uint(opt + 46,2,1) as _
+  field optional.major_subsystem_version = uint(opt + 48,2,1) as _
+  field optional.minor_subsystem_version = uint(opt + 50,2,1) as _
+  field optional.win32_version = uint(opt + 52,4,1) as _
+  field optional.size_of_image = uint(opt + 56,4,1) as image_size
+  field optional.size_of_headers = uint(opt + 60,4,1) as headers
+  field optional.checksum = uint(opt + 64,4,1) as _
+  field optional.subsystem = uint(opt + 68,2,1) as _
+  field optional.dll_characteristics = uint(opt + 70,2,1) as _
+  field optional.stack_reserve = uint(opt + 72,width,1) as _
+  field optional.stack_commit = uint(opt + 72 + width,width,1) as _
+  field optional.heap_reserve = uint(opt + 72 + width * 2,width,1) as _
+  field optional.heap_commit = uint(opt + 72 + width * 3,width,1) as _
+  field optional.loader_flags = uint(opt + fixed - 8,4,1) as _
+  field optional.directory_count = uint(opt + fixed - 4,4,1) as ndirs
+  assert pe.alignment(optional,opt + 32) "invalid PE file or section alignment" : fa > 0 && (fa & (fa - 1)) == 0 && sa >= fa && (sa & (sa - 1)) == 0
+  check pe.image_size(optional,opt + 56) "invalid image size or alignment" : image_size >= headers && image_size % sa == 0
+  assert pe.directories(optional,opt + fixed - 4) "directory array exceeds optional header" : fixed + ndirs * 8 <= opt_size
+  assert pe.headers(optional,opt + 60) "PE headers do not contain section table or exceed file" : between(headers,table + 40 * count,size)
+  field root.sections = array(table,40 * count)
+  let i = 0
+  let last_raw = headers
+  let last_va = headers
+  while i < count by i {
+    let p = table + i * 40
+    field sections[i] = object(p,40) as section
+    field section.name = preview(p,scan(p,8,0)) as _
+    field section.virtual_size = uint(p + 8,4,1) as vs
+    field section.virtual_address = uint(p + 12,4,1) as va
+    field section.raw_size = uint(p + 16,4,1) as raw_size
+    field section.raw_offset = uint(p + 20,4,1) as raw
+    field section.relocations_offset = uint(p + 24,4,1) as reloc
+    field section.line_numbers_offset = uint(p + 28,4,1) as _
+    field section.relocation_count = uint(p + 32,2,1) as nrel
+    field section.line_count = uint(p + 34,2,1) as _
+    field section.characteristics = uint(p + 36,4,1) as _
+    check pe.virtual(section,p + 12) "invalid section virtual range" : va >= last_va && va % sa == 0 && va + (vs == 0 ? raw_size : vs) <= image_size
+    set last_va = va + vs
+    if raw_size != 0 {
+      assert pe.section(section,p + 20) "section raw data outside image or overlaps headers" : raw >= headers && raw + raw_size <= size
+      field section.data = bytes(raw,raw_size) as _
+      set last_raw = max(last_raw,raw + raw_size)
+    }
+    if nrel != 0 {
+      field section.relocations = bytes(reloc,10 * nrel) as _
+    }
+    set i = i + 1
+  }
+  if nsyms != 0 {
+    assert pe.symbols(header,h + 12) "COFF symbol table outside image" : sym >= headers && sym + nsyms * 18 <= size
+    field root.symbol_table = bytes(sym,nsyms * 18) as _
+    let str = sym + nsyms * 18
+    assert pe.symbols(header,str) "invalid COFF string table" : read(str,4,1) >= 4
+    field root.string_table = bytes(str,read(str,4,1)) as _
+    set last_raw = max(last_raw,str + read(str,4,1))
+  }
+  let rva = entry
+  let addr = 0
+  let extent = 0
+  if entry != 0 {
+    call map_rva
+    check pe.entry(optional,opt + 16) "entry point has no file backing" : extent != 0
+    if extent != 0 {
+      field root.entry_point = bytes(addr,1) as _
+      link(last,optional,"entry_of")
+    }
+  }
+  field root.directories = array(opt + fixed,ndirs * 8)
+  set i = 0
+  while i < ndirs by i {
+    set p = opt + fixed + i * 8
+    field directories[i] = object(p,8) as dir
+    field dir.address = uint(p,4,1) as loc
+    field dir.size = uint(p + 4,4,1) as length
+    call directory_kind
+    if length != 0 {
+      if i == 4 {
+        # The certificate table is the one directory using a file offset.
+        assert pe.certificate(dir,p) "invalid certificate table offset or size" : loc >= headers && loc % 8 == 0 && loc + length <= size
+        field dir.data = bytes(loc,length) as _
+        call certificates
+      } else {
+        set rva = loc
+        call map_rva
+        if extent >= length && loc != 0 {
+          field dir.data = bytes(addr,length) as _
+          if i == 1 {
+            call imports
+          } else if i == 0 {
+            call exports
+          }
+        } else {
+          check pe.directory(dir,p) "directory outside image" : loc > 0 && loc + length <= image_size
+          info pe.unmapped(dir,p) "directory is not a single file-backed range" : true
+        }
+      }
+    }
+    set i = i + 1
+  }
+  if last_raw < size {
+    field root.trailing_data = bytes(last_raw,size - last_raw) as _
+  }
+}
+
+# Resolve only bytes backed by a raw section. Never use a virtual tail as data.
+rule map_rva {
+  set extent = 0
+  set addr = 0
+  if rva < headers {
+    set addr = rva
+    set extent = headers - rva
+  }
+  let m = 0
+  while m < count && extent == 0 by m {
+    let sh = table + m * 40
+    let start = read(sh + 12,4,1)
+    let stored = read(sh + 16,4,1)
+    if rva >= start && rva - start < stored {
+      set addr = read(sh + 20,4,1) + (rva - start)
+      set extent = stored - (rva - start)
+    }
+    set m = m + 1
+  }
+}
+
+rule certificates {
+  let cp = loc
+  let ci = 0
+  field root.certificates = array(loc,length)
+  while cp < loc + length by cp {
+    bounds(cp,8,loc + length)
+    let clen = read(cp,4,1)
+    assert pe.certificate(dir,cp) "invalid certificate record length" : clen >= 8 && cp + ((clen + 7) & ~7) <= loc + length
+    field certificates[ci] = object(cp,clen) as cert
+    field cert.length = uint(cp,4,1) as _
+    field cert.revision = uint(cp + 4,2,1) as _
+    field cert.type = uint(cp + 6,2,1) as _
+    field cert.data = bytes(cp + 8,clen - 8) as _
+    set cp = cp + ((clen + 7) & ~7)
+    set ci = ci + 1
+  }
+}
+
+rule imports {
+  let begin = addr
+  let cur = addr
+  let j = 0
+  let done = false
+  field root.imports = array(begin,length)
+  while !done && j < import_limit && cur < begin + length by cur {
+    bounds(cur,20,begin + length)
+    set done = be(cur,8) == 0 && be(cur + 8,8) == 0 && be(cur + 16,4) == 0
+    if !done {
+      field imports[j] = object(cur,20) as lib
+      field lib.lookup_rva = uint(cur,4,1) as lookup
+      field lib.timestamp = uint(cur + 4,4,1) as stamp
+      field lib.forwarder_chain = uint(cur + 8,4,1) as _
+      field lib.name_rva = uint(cur + 12,4,1) as rva
+      field lib.iat_rva = uint(cur + 16,4,1) as iat
+      call map_rva
+      assert pe.import(lib,cur + 12) "invalid DLL name RVA" : rva != 0 && extent != 0
+      let n = scan(addr,extent,0)
+      check pe.string(lib,addr) "invalid or unterminated PE name" : n > 0 && n < extent
+      field lib.name = preview(addr,n) as _
+      if lookup != 0 || stamp == 0 {
+        set rva = lookup != 0 ? lookup : iat
+        call map_rva
+        assert pe.lookup(lib,cur) "invalid import lookup RVA" : rva != 0 && extent >= width
+        call thunks
+      }
+      set j = j + 1
+    }
+    set cur = cur + 20
+  }
+  check pe.import_end(imports,begin) "missing import descriptor terminator" : done || j == import_limit
+  field root.imports_truncated = bool(begin,0,!done) as _
+}
+
+rule thunks {
+  let t = addr
+  let t_end = addr + extent
+  let k = 0
+  let top = 1 << (width * 8 - 1)
+  field lib.symbols = array(t,0) as syms
+  while k < symbol_limit && t + width <= t_end && read(t,width,1) != 0 by t {
+    field syms[k] = object(t,width) as symbol
+    field symbol.lookup = uint(t,width,1) as item
+    if item & top {
+      field symbol.ordinal = uint(t,2,1) as _
+    } else {
+      set rva = item
+      call map_rva
+      assert pe.lookup(symbol,t) "invalid import name RVA" : extent > 2
+      field symbol.hint = uint(addr,2,1) as _
+      set n = scan(addr + 2,extent - 2,0)
+      check pe.string(symbol,addr + 2) "invalid or unterminated PE name" : n > 0 && n < extent - 2
+      field symbol.name = preview(addr + 2,n) as _
+    }
+    set t = t + width
+    set k = k + 1
+  }
+  finish(syms,t - k * width,k * width)
+  check pe.thunks(lib,t) "unterminated import lookup table" : k == symbol_limit || t + width <= t_end
+  field lib.symbols_truncated = bool(t,0,t + width <= t_end && read(t,width,1) != 0) as _
+}
+
+rule exports {
+  assert pe.export(dir,addr) "truncated export directory" : length >= 40
+  field root.exports = object(addr,40) as exp
+  field exp.flags = uint(addr,4,1) as _
+  field exp.timestamp = uint(addr + 4,4,1) as _
+  field exp.major_version = uint(addr + 8,2,1) as _
+  field exp.minor_version = uint(addr + 10,2,1) as _
+  field exp.name_rva = uint(addr + 12,4,1) as rva
+  field exp.ordinal_base = uint(addr + 16,4,1) as _
+  field exp.function_count = uint(addr + 20,4,1) as nf
+  field exp.name_count = uint(addr + 24,4,1) as nn
+  field exp.functions_rva = uint(addr + 28,4,1) as fr
+  field exp.names_rva = uint(addr + 32,4,1) as nr
+  field exp.ordinals_rva = uint(addr + 36,4,1) as ord
+  if rva != 0 {
+    call map_rva
+    set n = scan(addr,extent,0)
+    check pe.string(exp,addr) "invalid or unterminated PE name" : n > 0 && n < extent
+    field exp.name = preview(addr,n) as _
+  }
+  if nf != 0 {
+    set rva = fr
+    call map_rva
+    assert pe.export(exp,p) "invalid export address table" : fr != 0 && extent >= 4 * nf
+    field exp.functions = bytes(addr,4 * nf) as _
+  }
+  if nn != 0 {
+    set rva = ord
+    call map_rva
+    assert pe.export(exp,p) "invalid export ordinal table" : ord != 0 && extent >= 2 * nn
+    let ord_base = addr
+    set rva = nr
+    call map_rva
+    assert pe.export(exp,p) "invalid export name table" : nr != 0 && extent >= 4 * nn
+    set begin = addr
+    field exp.names = array(begin,nn * 4) as names
+    field exp.names_truncated = bool(begin,0,nn > symbol_limit) as _
+    set j = 0
+    while j < min(nn,symbol_limit) by j {
+      field names[j] = object(begin + j * 4,4) as symbol
+      field symbol.name_rva = uint(begin + j * 4,4,1) as rva
+      field symbol.ordinal_index = uint(ord_base + j * 2,2,1) as oi
+      check pe.ordinal(symbol,ord_base + j * 2) "export ordinal outside function table" : oi < nf
+      call map_rva
+      set n = scan(addr,extent,0)
+      check pe.string(symbol,addr) "invalid or unterminated PE name" : rva != 0 && n > 0 && n < extent
+      field symbol.name = preview(addr,n) as _
+      set j = j + 1
+    }
+  }
+}
+
+rule directory_kind {
+  if i == 0 {
+    field dir.kind = text(p,8,"export") as _
+  } else if i == 1 {
+    field dir.kind = text(p,8,"import") as _
+  } else if i == 2 {
+    field dir.kind = text(p,8,"resource") as _
+  } else if i == 3 {
+    field dir.kind = text(p,8,"exception") as _
+  } else if i == 4 {
+    field dir.kind = text(p,8,"certificate") as _
+  } else if i == 5 {
+    field dir.kind = text(p,8,"base_relocation") as _
+  } else if i == 6 {
+    field dir.kind = text(p,8,"debug") as _
+  } else if i == 7 {
+    field dir.kind = text(p,8,"architecture") as _
+  } else if i == 8 {
+    field dir.kind = text(p,8,"global_pointer") as _
+  } else if i == 9 {
+    field dir.kind = text(p,8,"tls") as _
+  } else if i == 10 {
+    field dir.kind = text(p,8,"load_config") as _
+  } else if i == 11 {
+    field dir.kind = text(p,8,"bound_import") as _
+  } else if i == 12 {
+    field dir.kind = text(p,8,"iat") as _
+  } else if i == 13 {
+    field dir.kind = text(p,8,"delay_import") as _
+  } else if i == 14 {
+    field dir.kind = text(p,8,"clr") as _
+  }
+}

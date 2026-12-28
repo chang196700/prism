@@ -1,0 +1,10 @@
+layout icmpv6 {
+  import control
+  let owner = root
+  let off = 0
+  let length = size
+  let has_ip = false
+  let v6 = true
+  let seed = 0
+  call control_message
+}

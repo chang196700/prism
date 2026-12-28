@@ -1,0 +1,12 @@
+# Bare segments have no identifying magic or IP pseudo-header.
+layout tcp {
+  import network
+  let owner = root
+  let off = 0
+  let length = size
+  let header_length = 0
+  let source_route = false
+  let has_ip = false
+  let seed = 0
+  call segment
+}

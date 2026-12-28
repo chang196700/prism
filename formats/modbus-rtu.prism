@@ -1,0 +1,76 @@
+# Manual selection only. This format has no distinctive fixed signature.
+# One complete RTU frame. Optional function 03 request context is supplied
+# as numeric parameters by the application. Direction 0 infers from framing.
+layout modbus-rtu {
+
+  param direction = 0
+  param request_unit = 0
+  param request_count = 0
+  assert rtu.length(root,256) "RTU frame exceeds 256 bytes" : size <= 256
+  field root.unit_id = uint(0,1,0)
+  let unit = last
+  field root.function = uint(1,1,0)
+  check rtu.unit(unit,0) "reserved unit address" : unit_id <= 247
+  bounds(0,4)
+  let body = size - 2
+  let fc = function & 127
+  assert rtu.function(root,1) "invalid function code" : fc != 0
+  if direction != 0 {
+    assert rtu.direction(root,1) "expected a function 03 frame with the specified direction" : direction <= 3 && fc == 3 && (direction != 1 || function == 3)
+    if direction == 3 {
+      check rtu.reply_unit(unit,0) "response unit does not match request" : between(request_unit,1,247) && unit_id == request_unit
+      check rtu.reply_count(root,2) "response does not match requested register count" : between(request_count,1,125) && (function == 0x83 || byte(2) == request_count * 2)
+    }
+  }
+  let response = direction == 0 ? (size != 8 || (fc <= 2 && byte(2) == 3 && crc(0,8,0xa001,0xffff,0) == 0)) : direction >= 2
+  if function & 128 {
+    field root.exception_code = uint(2,1,0)
+    check rtu.exception_size(root,2) "exception frame must have 5 bytes" : size == 5
+    field root.kind = text(1,1,"exception")
+  } else if fc <= 4 && response {
+    field root.byte_count = uint(2,1,0)
+    bounds(0,5 + byte_count)
+    check rtu.byte_count(root,2) "invalid response byte count" : size == byte_count + 5 && between(byte_count,1,250) && (fc < 3 || byte_count % 2 == 0)
+    if fc >= 3 {
+      field root.registers = array(3,byte_count)
+      let i = 0
+      while i < byte_count / 2 by i {
+        field registers[i] = unsigned(3 + i * 2,2)
+        set i = i + 1
+      }
+    } else {
+      field root.data = bytes(3,byte_count)
+    }
+    field root.kind = text(1,1,"response")
+  } else if fc <= 6 || oneof(fc,15,16) {
+    bounds(0,8)
+    assert rtu.length(root,6) "read request must have 8 bytes" : fc > 4 || size == 8
+    field root.address = uint(2,2,0)
+    if oneof(fc,5,6) {
+      field root.value = uint(4,2,0)
+      check rtu.value(root,4) "invalid single-write value or length" : size == 8 && (fc != 5 || oneof(value,0xff00,0))
+      field root.kind = text(1,1,"request_or_echo")
+    } else {
+      field root.quantity = uint(4,2,0)
+      let maximum = fc <= 2 ? 2000 : (fc == 15 ? 1968 : (fc == 16 ? 123 : 125))
+      check rtu.quantity(root,4) "quantity or address range is invalid" : between(quantity,1,maximum) && address + quantity <= 65536
+      if fc >= 15 && size > 8 {
+        field root.byte_count = uint(6,1,0)
+        let want = fc == 15 ? (quantity + 7) / 8 : quantity * 2
+        check rtu.byte_count(root,6) "write byte count does not match quantity" : byte_count == want && size == byte_count + 9
+        field root.data = bytes(7,body - 7)
+        field root.kind = text(1,1,"request")
+      } else if fc >= 15 {
+        field root.kind = text(1,1,"response")
+      } else {
+        field root.kind = text(1,1,"request")
+      }
+    }
+  } else {
+    field root.data = bytes(2,body - 2)
+    warn rtu.opaque(root,1) "only envelope and CRC checked for this function" : true
+    field root.kind = text(1,1,"opaque")
+  }
+  field root.crc = uint(body,2,1)
+  check rtu.crc(last,body) "Modbus CRC-16 mismatch" : crc == crc(0,body,0xa001,0xffff,0)
+}

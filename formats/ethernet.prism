@@ -1,0 +1,15 @@
+layout ethernet {
+  import link_layer
+  import address_resolution
+  import internet
+  import network
+  import datagrams
+  import dns_message
+  import control
+  param decode_dns = 1
+  let stack = root
+  let base = 0
+  let stop = size
+  let media = 1
+  call link_packet
+}

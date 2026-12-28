@@ -1,0 +1,118 @@
+# A single complete MBAP ADU. An arbitrary TCP segment may split an ADU.
+layout modbus-tcp {
+  param direction = 0
+  param request_unit = 0
+  param request_count = 0
+  param request_transaction = 0
+  field root.mbap = object(0,7)
+  field mbap.transaction_id = uint(0,2,0) as tid
+  field mbap.protocol_id = uint(2,2,0) as pid
+  field mbap.length = uint(4,2,0) as length
+  field mbap.unit_id = uint(6,1,0) as unit
+  check mbtcp.protocol(mbap,2) "expected Modbus protocol identifier zero" : pid == 0
+  assert mbtcp.length(mbap,4) "invalid length for a single Modbus TCP ADU" : between(length,2,254) && size == 6 + length
+  field root.function = uint(7,1,0) as fn
+  let fc = fn & 127
+  assert mbtcp.function(root,7) "invalid Modbus function" : fc > 0
+  assert mbtcp.direction(root,7) "invalid frame direction" : direction <= 3 && (direction != 1 || fn < 128)
+  if direction == 3 {
+    check mbtcp.reply(mbap,0) "response does not match request transaction or unit" : tid == request_transaction && unit == request_unit
+  }
+  # FC01/02 can have a three-byte response with the same length as a
+  # request. FC23 requests and replies both have odd sizes. Use the byte
+  # counts as evidence and retain ambiguous PDUs without choosing a side.
+  let can_reply = size >= 9 && byte(8) + 9 == size && between(byte(8),1,250) && (fc < 3 || byte(8) % 2 == 0)
+  let can_request = size == 12 && fc <= 4 && between(be(10,2),1,fc < 3 ? 2000 : 125) && be(8,2) + be(10,2) <= 65536
+  if fc == 23 {
+    set can_request = size >= 19 && size == byte(16) + 17 && byte(16) == 2 * be(14,2) && between(be(14,2),1,121) && between(be(10,2),1,125) && be(8,2) + be(10,2) <= 65536 && be(12,2) + be(14,2) <= 65536
+  }
+  if fn >= 128 {
+    assert mbtcp.exception(root,7) "invalid exception PDU length" : size == 9
+    field root.exception_code = uint(8,1,0) as _
+    field root.kind = text(7,1,"exception") as _
+  } else if direction == 0 && can_request && can_reply {
+    field root.kind = text(7,1,"ambiguous") as _
+    field root.data = bytes(8,size - 8) as _
+    info mbtcp.ambiguous(root,7) "both request and response fit, set the direction" : true
+  } else if fc <= 4 && (direction > 1 || (direction == 0 && (can_reply || size != 12))) {
+    call read_reply
+  } else if fc <= 6 || oneof(fc,15,16) {
+    bounds(8,4)
+    field root.address = uint(8,2,0)
+    if oneof(fc,5,6) {
+      field root.value = uint(10,2,0)
+      check mbtcp.value(root,10) "invalid single write value or size" : size == 12 && (fc != 5 || oneof(value,0,0xff00))
+      field root.kind = text(7,1,"request_or_echo") as _
+    } else {
+      field root.quantity = uint(10,2,0)
+      let cap = fc < 3 ? 2000 : (fc < 5 ? 125 : (fc == 15 ? 1968 : 123))
+      check mbtcp.quantity(root,10) "invalid quantity or address extent" : between(quantity,1,cap) && address + quantity <= 65536
+      if fc <= 4 {
+        check mbtcp.size(root,7) "read request must have a five-byte PDU" : size == 12
+        field root.kind = text(7,1,"request") as _
+      } else if direction > 1 || (direction == 0 && size == 12) {
+        check mbtcp.size(root,7) "invalid multiple write response size" : size == 12
+        if direction == 3 {
+          check mbtcp.reply(root,10) "response quantity does not match request" : quantity == request_count
+        }
+        field root.kind = text(7,1,"response") as _
+      } else {
+        field root.byte_count = uint(12,1,0)
+        check mbtcp.count(root,12) "write byte count mismatch" : byte_count == (fc == 15 ? (quantity + 7) / 8 : quantity * 2) && size == 13 + byte_count
+        field root.kind = text(7,1,"request") as _
+        let start = 13
+        call values
+      }
+    }
+  } else if fc == 22 {
+    assert mbtcp.size(root,7) "invalid mask write size" : size == 14
+    field root.address = uint(8,2,0)
+    field root.and_mask = uint(10,2,0) as _
+    field root.or_mask = uint(12,2,0) as _
+    field root.kind = text(7,1,"request_or_echo") as _
+  } else if fc == 23 {
+    if direction > 1 || (direction == 0 && can_reply) {
+      call read_reply
+    } else {
+      bounds(8,9)
+      field root.read_address = uint(8,2,0)
+      field root.read_quantity = uint(10,2,0)
+      field root.write_address = uint(12,2,0)
+      field root.write_quantity = uint(14,2,0)
+      field root.byte_count = uint(16,1,0)
+      check mbtcp.quantity(root,8) "invalid read or write extent" : between(read_quantity,1,125) && between(write_quantity,1,121) && read_address + read_quantity <= 65536 && write_address + write_quantity <= 65536
+      check mbtcp.count(root,16) "write byte count mismatch" : byte_count == write_quantity * 2 && size == 17 + byte_count
+      set start = 17
+      call values
+      field root.kind = text(7,1,"request") as _
+    }
+  } else {
+    field root.data = bytes(8,size - 8) as _
+    info mbtcp.opaque(root,7) "only MBAP header checked for this function" : true
+  }
+}
+
+rule read_reply {
+  field root.byte_count = uint(8,1,0)
+  check mbtcp.count(root,8) "invalid read response byte count" : between(byte_count,1,250) && (fc < 3 || byte_count % 2 == 0) && size == 9 + byte_count
+  if direction == 3 {
+    check mbtcp.reply(root,8) "response quantity does not match request" : request_count > 0 && request_count <= (fc < 3 ? 2000 : 125) && byte_count == (fc < 3 ? (request_count + 7) / 8 : 2 * request_count)
+  }
+  field root.kind = text(7,1,"response") as _
+  set start = 9
+  call values
+}
+
+rule values {
+  bounds(start,byte_count)
+  if fc < 3 || fc == 15 {
+    field root.data = bytes(start,byte_count) as _
+  } else {
+    field root.registers = array(start,byte_count)
+    let i = 0
+    while i < byte_count / 2 by i {
+      field registers[i] = uint(start + i * 2,2,0) as _
+      set i = i + 1
+    }
+  }
+}

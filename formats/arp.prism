@@ -1,0 +1,7 @@
+layout arp {
+  import address_resolution
+  let owner = root
+  let base = 0
+  let stop = size
+  call address_message
+}

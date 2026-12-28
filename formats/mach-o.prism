@@ -1,0 +1,521 @@
+# All offsets published in fields retain their on-disk value. Ranges use
+# absolute file coordinates. Every nested read is bounded by its slice.
+layout mach-o {
+  probe high "Mach-O magic" if available >= 4 && oneof(be(0,4),0xfeedface,0xcefaedfe,0xfeedfacf,0xcffaedfe)
+  # CAFEBABE is also a Java class marker. Check the first architecture,
+  # including its file extent and (when in the probe window) its magic.
+  probe high "Mach-O universal architecture table" if available >= 28 && be(0,4) == 0xcafebabe && be(4,4) > 0 && (be(8,4) & 0x00ffff00) == 0 && be(16,4) >= 8 + 20 * be(4,4) && be(20,4) >= 4 && be(16,4) + be(20,4) <= size && (be(16,4) + 4 > available || oneof(be(be(16,4),4),0xfeedface,0xcefaedfe,0xfeedfacf,0xcffaedfe,'!<ar'))
+  probe high "Mach-O universal magic" if available >= 4 && oneof(be(0,4),0xcafebabf,0xbebafeca,0xbfbafeca)
+
+  # Keep the default field count bounded on large linked images.
+  param symbol_limit = 32
+  let magic = be(0,4)
+  let owner = root
+  let base = 0
+  let limit = size
+  if oneof(magic,0xcafebabe,0xcafebabf,0xbebafeca,0xbfbafeca) {
+    call universal
+  } else {
+    call image
+  }
+}
+
+rule universal {
+  let fat_le = oneof(magic,0xbebafeca,0xbfbafeca)
+  let fw = oneof(magic,0xcafebabf,0xbfbafeca) ? 8 : 4
+  let row = fw == 8 ? 32 : 20
+  field root.fat_header = object(0,0)
+  field fat_header.magic = uint(0,4,fat_le) as _
+  field fat_header.nfat_arch = uint(4,4,fat_le)
+  finish(fat_header,0,8)
+  let table_end = 8 + nfat_arch * row
+  assert macho.arch_count(fat_header,4) "empty or truncated architecture table" : nfat_arch != 0 && table_end <= size
+  field root.architectures = array(8,table_end - 8)
+  field root.slices = array(table_end,size - table_end)
+  let i = 0
+  let highest = table_end
+  while i < nfat_arch by i {
+    let a = 8 + i * row
+    field architectures[i] = object(a,row) as arch
+    field arch.cputype = uint(a,4,fat_le) as fat_cpu
+    field arch.cpusubtype = uint(a + 4,4,fat_le) as fat_sub
+    field arch.offset = uint(a + 8,fw,fat_le) as base
+    field arch.size = uint(a + 8 + fw,fw,fat_le) as length
+    field arch.align = uint(a + 8 + 2 * fw,4,fat_le)
+    if fw == 8 {
+      field arch.reserved = uint(a + 28,4,fat_le) as _
+    }
+    assert macho.slice(arch,a + 8) "slice outside file or inside architecture table" : base >= table_end && base <= size && length >= 4 && length <= size - base
+    check macho.align(arch,a + 8 + 2 * fw) "invalid slice alignment" : align < 64 && (base & ((1 << align) - 1)) == 0
+    set limit = base + length
+    # The table may be unsorted. Only revisit earlier rows if necessary.
+    if base < highest {
+      let j = 0
+      while j < i by j {
+        let prev = 8 + j * row + 8
+        let other = read(prev,fw,fat_le)
+        assert macho.overlap(arch,a + 8) "overlapping universal slices" : limit <= other || base >= other + read(prev + fw,fw,fat_le)
+        set j = j + 1
+      }
+    }
+    set highest = max(highest,limit)
+    field slices[i] = object(base,length) as owner
+    link(owner,arch,"described_by")
+    set magic = be(base,4)
+    if length >= 8 && be(base,8) == '!<arch>\n' {
+      field owner.archive = bytes(base,length) as _
+      info macho.archive(owner,base) "archive member kept as raw bytes" : true
+    } else {
+      call image
+    }
+    set i = i + 1
+  }
+}
+
+rule image {
+  assert macho.magic(owner,base) "incorrect Mach-O magic" : oneof(magic,0xfeedface,0xcefaedfe,0xfeedfacf,0xcffaedfe)
+  let le = oneof(magic,0xcefaedfe,0xcffaedfe)
+  let wide = oneof(magic,0xfeedfacf,0xcffaedfe)
+  let w = wide ? 8 : 4
+  field owner.header = object(base,0)
+  field header.magic = uint(base,4,le) as _
+  field header.is_64 = bool(base,4,wide) as _
+  field header.little_endian = bool(base,4,le) as _
+  bounds(base,24 + w,limit)
+  field header.cputype = uint(base + 4,4,le)
+  field header.cpusubtype = uint(base + 8,4,le)
+  if owner != root {
+    check macho.cpu(header,base + 4) "CPU differs from architecture table" : cputype == fat_cpu && (cpusubtype & 0xffffff) == (fat_sub & 0xffffff)
+  }
+  call architecture
+  field header.filetype = uint(base + 12,4,le) as _
+  field header.ncmds = uint(base + 16,4,le)
+  field header.sizeofcmds = uint(base + 20,4,le)
+  field header.flags = uint(base + 24,4,le) as _
+  if wide {
+    field header.reserved = uint(base + 28,4,le) as _
+  }
+  finish(header,base,24 + w)
+  let p = base + 24 + w
+  assert macho.commands(header,base + 20) "invalid load command area" : sizeofcmds <= limit - p && ncmds * 8 <= sizeofcmds
+  let stop = p + sizeofcmds
+  field owner.load_commands = array(p,sizeofcmds)
+  let k = 0
+  while k < ncmds by k {
+    assert macho.command_header(load_commands,p) "truncated load command header" : stop - p >= 8
+    field load_commands[k] = object(p,8) as lc
+    field lc.cmd = uint(p,4,le)
+    field lc.cmdsize = uint(p + 4,4,le)
+    assert macho.cmdsize(lc,p + 4) "invalid load command size or alignment" : cmdsize >= 8 && cmdsize % w == 0 && cmdsize <= stop - p
+    finish(lc,p,cmdsize)
+    call command
+    set p = p + cmdsize
+    set k = k + 1
+  }
+  check macho.command_total(header,base + 20) "load command sizes do not match sizeofcmds" : p == stop
+}
+
+rule architecture {
+  if cputype == 0x0100000c && (cpusubtype & 0xffffff) == 12 {
+    field header.architecture = text(base + 4,8,"arm64e.x1") as _
+  } else if cputype == 0x0100000c && (cpusubtype & 0xffffff) == 3 {
+    field header.architecture = text(base + 4,8,"arm64.x1") as _
+  } else if cputype == 0x0100000c && (cpusubtype & 0xffffff) == 2 {
+    field header.architecture = text(base + 4,8,"arm64e") as _
+  } else if cputype == 0x0100000c {
+    field header.architecture = text(base + 4,4,"arm64") as _
+  } else if cputype == 0x0200000c {
+    field header.architecture = text(base + 4,4,"arm64_32") as _
+  } else if cputype == 12 {
+    field header.architecture = text(base + 4,4,"arm") as _
+  } else if cputype == 0x01000007 && (cpusubtype & 0xffffff) == 8 {
+    field header.architecture = text(base + 4,8,"x86_64h") as _
+  } else if cputype == 0x01000007 {
+    field header.architecture = text(base + 4,4,"x86_64") as _
+  } else if cputype == 7 {
+    field header.architecture = text(base + 4,4,"i386") as _
+  } else if cputype == 18 {
+    field header.architecture = text(base + 4,4,"ppc") as _
+  } else if cputype == 0x01000012 {
+    field header.architecture = text(base + 4,4,"ppc64") as _
+  } else {
+    field header.architecture = text(base + 4,4,"unknown") as _
+  }
+}
+
+rule command {
+  # Read the fixed part of each command only after checking its local size.
+  let off = 0
+  let len = 0
+  let pos = 0
+  let idx = 0
+  if oneof(cmd,1,0x19) {
+    call segment_command
+  } else if cmd == 2 {
+    field lc.kind = text(p,4,"LC_SYMTAB") as _
+    call symbols_command
+  } else if cmd == 0xb {
+    field lc.kind = text(p,4,"LC_DYSYMTAB") as _
+    call dynamic_symbols
+  } else if cmd == 0x80000028 {
+    field lc.kind = text(p,4,"LC_MAIN") as _
+    assert macho.command_size(lc,p + 4) "wrong size for load command" : cmdsize == 24
+    field lc.entryoff = uint(p + 8,8,le) as off
+    field lc.stacksize = uint(p + 16,8,le) as _
+    assert macho.entry(lc,p + 8) "entry offset outside image" : off < limit - base
+    field lc.entry = bytes(base + off,1) as _
+    link(last,lc,"entry_of")
+  } else if cmd == 0x1b {
+    field lc.kind = text(p,4,"LC_UUID") as _
+    assert macho.command_size(lc,p + 4) "wrong size for load command" : cmdsize == 24
+    field lc.uuid = bytes(p + 8,16) as _
+  } else if oneof(cmd,0xc,0xd,0x80000018,0x8000001f,0x20,0x80000023,0xe,0xf,0x27,0x8000001c,0x39,0x80000035) {
+    call path_command
+  } else if cmd == 0x32 {
+    field lc.kind = text(p,4,"LC_BUILD_VERSION") as _
+    assert macho.command_size(lc,p + 4) "wrong size for load command" : cmdsize >= 24
+    field lc.platform = uint(p + 8,4,le) as _
+    field lc.minos = uint(p + 12,4,le) as _
+    field lc.sdk = uint(p + 16,4,le) as _
+    field lc.ntools = uint(p + 20,4,le)
+    assert macho.tools(lc,p + 20) "build tool count does not match command size" : ntools * 8 == cmdsize - 24
+    field lc.tools = array(p + 24,ntools * 8)
+    while idx < ntools by idx {
+      set pos = p + 24 + idx * 8
+      field tools[idx] = object(pos,8) as tool
+      field tool.tool = uint(pos,4,le) as _
+      field tool.version = uint(pos + 4,4,le) as _
+      set idx = idx + 1
+    }
+  } else if oneof(cmd,0x24,0x25,0x2f,0x30) {
+    if cmd == 0x24 {
+      field lc.kind = text(p,4,"LC_VERSION_MIN_MACOSX") as _
+    } else if cmd == 0x25 {
+      field lc.kind = text(p,4,"LC_VERSION_MIN_IPHONEOS") as _
+    } else if cmd == 0x2f {
+      field lc.kind = text(p,4,"LC_VERSION_MIN_TVOS") as _
+    } else {
+      field lc.kind = text(p,4,"LC_VERSION_MIN_WATCHOS") as _
+    }
+    assert macho.command_size(lc,p + 4) "wrong size for load command" : cmdsize == 16
+    field lc.version = uint(p + 8,4,le) as _
+    field lc.sdk = uint(p + 12,4,le) as _
+  } else if cmd == 0x2a {
+    field lc.kind = text(p,4,"LC_SOURCE_VERSION") as _
+    assert macho.command_size(lc,p + 4) "wrong size for load command" : cmdsize == 16
+    field lc.version = uint(p + 8,8,le) as _
+  } else if oneof(cmd,0x22,0x80000022) {
+    call dyld_info
+  } else if oneof(cmd,0x1d,0x1e,0x26,0x29,0x2b,0x2e,0x80000033,0x80000034,0x36,0x37,0x38,0x3a) {
+    call linkedit
+  } else if oneof(cmd,0x21,0x2c) {
+    if cmd == 0x21 {
+      field lc.kind = text(p,4,"LC_ENCRYPTION_INFO") as _
+    } else {
+      field lc.kind = text(p,4,"LC_ENCRYPTION_INFO_64") as _
+    }
+    assert macho.command_size(lc,p + 4) "wrong size for load command" : cmdsize == (cmd == 0x21 ? 20 : 24)
+    field lc.cryptoff = uint(p + 8,4,le) as off
+    field lc.cryptsize = uint(p + 12,4,le) as len
+    field lc.cryptid = uint(p + 16,4,le) as _
+    if cmd == 0x2c {
+      field lc.pad = uint(p + 20,4,le) as _
+    }
+    call data_range
+  } else if cmd == 0x31 {
+    field lc.kind = text(p,4,"LC_NOTE") as _
+    assert macho.command_size(lc,p + 4) "wrong size for load command" : cmdsize == 40
+    field lc.data_owner = preview(p + 8,scan(p + 8,16,0)) as _
+    field lc.offset = uint(p + 24,8,le) as off
+    field lc.size = uint(p + 32,8,le) as len
+    call data_range
+  } else if oneof(cmd,4,5) {
+    if cmd == 4 {
+      field lc.kind = text(p,4,"LC_THREAD") as _
+    } else {
+      field lc.kind = text(p,4,"LC_UNIXTHREAD") as _
+    }
+    set pos = p + 8
+    field lc.states = array(pos,cmdsize - 8)
+    while pos < p + cmdsize by pos {
+      assert macho.thread(lc,pos) "invalid thread state extent" : p + cmdsize - pos >= 8
+      set len = read(pos + 4,4,le) * 4
+      assert macho.thread(lc,pos + 4) "invalid thread state extent" : len <= p + cmdsize - pos - 8
+      field states[idx] = object(pos,8 + len) as state
+      field state.flavor = uint(pos,4,le) as _
+      field state.count = uint(pos + 4,4,le) as _
+      field state.data = bytes(pos + 8,len) as _
+      set pos = pos + 8 + len
+      set idx = idx + 1
+    }
+  } else {
+    # Future commands remain inspectable without guessing their structure.
+    field lc.kind = text(p,4,"unknown") as _
+    field lc.payload = bytes(p + 8,cmdsize - 8) as _
+  }
+}
+
+rule segment_command {
+  assert macho.segment_width(lc,p) "segment width does not match image" : (cmd == 0x19) == wide
+  if wide {
+    field lc.kind = text(p,4,"LC_SEGMENT_64") as _
+  } else {
+    field lc.kind = text(p,4,"LC_SEGMENT") as _
+  }
+  let fixed = 40 + 4 * w
+  let stride = wide ? 80 : 68
+  assert macho.command_size(lc,p + 4) "wrong size for load command" : cmdsize >= fixed
+  field lc.segname = preview(p + 8,scan(p + 8,16,0)) as _
+  field lc.vmaddr = uint(p + 24,w,le) as _
+  field lc.vmsize = uint(p + 24 + w,w,le) as _
+  field lc.fileoff = uint(p + 24 + 2 * w,w,le)
+  field lc.filesize = uint(p + 24 + 3 * w,w,le)
+  field lc.maxprot = uint(p + fixed - 16,4,le) as _
+  field lc.initprot = uint(p + fixed - 12,4,le) as _
+  field lc.nsects = uint(p + fixed - 8,4,le)
+  field lc.flags = uint(p + fixed - 4,4,le) as _
+  assert macho.sections(lc,p + fixed - 8) "section count does not match segment command" : nsects * stride == cmdsize - fixed
+  assert macho.segment_data(lc,p + 24 + 2 * w) "segment extends beyond image" : fileoff <= limit - base && filesize <= limit - base - fileoff
+  if filesize > 0 {
+    field lc.data = bytes(base + fileoff,filesize) as _
+  }
+  field lc.sections = array(p + fixed,nsects * stride)
+  while idx < nsects by idx {
+    set pos = p + fixed + idx * stride
+    field sections[idx] = object(pos,stride) as section
+    field section.sectname = preview(pos,scan(pos,16,0)) as _
+    field section.segname = preview(pos + 16,scan(pos + 16,16,0)) as _
+    field section.addr = uint(pos + 32,w,le) as _
+    field section.size = uint(pos + 32 + w,w,le) as len
+    set pos = pos + 32 + 2 * w
+    field section.offset = uint(pos,4,le) as off
+    field section.align = uint(pos + 4,4,le) as _
+    field section.reloff = uint(pos + 8,4,le)
+    field section.nreloc = uint(pos + 12,4,le)
+    field section.flags = uint(pos + 16,4,le) as flags
+    field section.reserved1 = uint(pos + 20,4,le) as _
+    field section.reserved2 = uint(pos + 24,4,le) as _
+    if wide {
+      field section.reserved3 = uint(pos + 28,4,le) as _
+    }
+    # S_ZEROFILL, S_GB_ZEROFILL and S_THREAD_LOCAL_ZEROFILL occupy only VM space.
+    if len != 0 && !oneof(flags & 255,1,0xc,0x12) {
+      assert macho.section_data(section,pos) "section outside file-backed segment" : off >= fileoff && off - fileoff <= filesize && len <= filesize - (off - fileoff)
+      field section.data = bytes(base + off,len) as _
+    }
+    if nreloc != 0 {
+      assert macho.relocations(section,pos + 8) "relocations extend beyond image" : reloff + 8 * nreloc <= limit - base
+      field section.relocations = bytes(base + reloff,8 * nreloc) as _
+    }
+    set idx = idx + 1
+  }
+}
+
+rule path_command {
+  # lc_str offsets are relative to the command, never to the Mach header.
+  let fixed_path = 12
+  if oneof(cmd,0xc,0xd,0x80000018,0x8000001f,0x20,0x80000023) {
+    set fixed_path = 24
+    if cmd == 0xc {
+      field lc.kind = text(p,4,"LC_LOAD_DYLIB") as _
+    } else if cmd == 0xd {
+      field lc.kind = text(p,4,"LC_ID_DYLIB") as _
+    } else if cmd == 0x80000018 {
+      field lc.kind = text(p,4,"LC_LOAD_WEAK_DYLIB") as _
+    } else if cmd == 0x8000001f {
+      field lc.kind = text(p,4,"LC_REEXPORT_DYLIB") as _
+    } else if cmd == 0x20 {
+      field lc.kind = text(p,4,"LC_LAZY_LOAD_DYLIB") as _
+    } else {
+      field lc.kind = text(p,4,"LC_LOAD_UPWARD_DYLIB") as _
+    }
+  } else if cmd == 0x80000035 {
+    set fixed_path = 32
+    field lc.kind = text(p,4,"LC_FILESET_ENTRY") as _
+  } else if cmd == 0xe {
+    field lc.kind = text(p,4,"LC_LOAD_DYLINKER") as _
+  } else if cmd == 0xf {
+    field lc.kind = text(p,4,"LC_ID_DYLINKER") as _
+  } else if cmd == 0x27 {
+    field lc.kind = text(p,4,"LC_DYLD_ENVIRONMENT") as _
+  } else if cmd == 0x39 {
+    field lc.kind = text(p,4,"LC_TARGET_TRIPLE") as _
+  } else {
+    field lc.kind = text(p,4,"LC_RPATH") as _
+  }
+  assert macho.command_size(lc,p + 4) "wrong size for load command" : cmdsize > fixed_path
+  if fixed_path == 32 {
+    field lc.vmaddr = uint(p + 8,8,le) as _
+    field lc.fileoff = uint(p + 16,8,le) as _
+    field lc.entry_id_offset = uint(p + 24,4,le) as off
+    field lc.reserved = uint(p + 28,4,le) as _
+  } else {
+    field lc.name_offset = uint(p + 8,4,le) as off
+    if fixed_path == 24 {
+      # Newer dylib_use_command carries flags and a marker in place of
+      # timestamp. Both the marker and the path offset identify this form.
+      if oneof(cmd,0xc,0x80000018) && off == 28 && cmdsize > 28 && read(p + 12,4,le) == 0x1a741800 {
+        field lc.marker = uint(p + 12,4,le) as _
+        field lc.flags = uint(p + 24,4,le) as _
+      } else {
+        field lc.timestamp = uint(p + 12,4,le) as _
+      }
+      field lc.current_version = uint(p + 16,4,le) as _
+      field lc.compatibility_version = uint(p + 20,4,le) as _
+    }
+  }
+  assert macho.string_offset(lc,p) "string offset outside command" : off >= fixed_path && off < cmdsize
+  set len = scan(p + off,cmdsize - off,0)
+  check macho.string(lc,p + off) "unterminated command string" : len < cmdsize - off
+  if cmd == 0x8000001c {
+    field lc.path = preview(p + off,len) as _
+  } else if fixed_path == 32 {
+    field lc.entry_id = preview(p + off,len) as _
+  } else {
+    field lc.name = preview(p + off,len) as _
+  }
+}
+
+rule symbols_command {
+  assert macho.command_size(lc,p + 4) "wrong size for load command" : cmdsize == 24
+  field lc.symoff = uint(p + 8,4,le)
+  field lc.nsyms = uint(p + 12,4,le)
+  field lc.stroff = uint(p + 16,4,le)
+  field lc.strsize = uint(p + 20,4,le)
+  let nlist_size = 8 + w
+  assert macho.symtab(lc,p + 8) "symbol table extends beyond image" : symoff + nsyms * nlist_size <= limit - base
+  assert macho.strtab(lc,p + 16) "string table extends beyond image" : stroff + strsize <= limit - base
+  field lc.strings = bytes(base + stroff,strsize)
+  field lc.symbols = array(base + symoff,nsyms * nlist_size)
+  field lc.symbols_truncated = bool(p + 12,4,nsyms > symbol_limit) as _
+  while idx < min(nsyms,symbol_limit) by idx {
+    set pos = base + symoff + idx * nlist_size
+    field symbols[idx] = object(pos,nlist_size) as symbol
+    field symbol.n_strx = uint(pos,4,le) as off
+    field symbol.n_type = uint(pos + 4,1,le) as _
+    field symbol.n_sect = uint(pos + 5,1,le) as _
+    field symbol.n_desc = uint(pos + 6,2,le) as _
+    field symbol.n_value = uint(pos + 8,w,le) as _
+    if off != 0 {
+      if off >= strsize {
+        check macho.name_index(symbol,pos) "symbol name outside string table" : false
+      } else {
+        set pos = base + stroff + off
+        set len = scan(pos,strsize - off,0)
+        check macho.name(symbol,pos) "unterminated symbol name" : len < strsize - off
+        field symbol.name = preview(pos,len) as _
+        link(last,strings,"stored_in")
+      }
+    }
+    set idx = idx + 1
+  }
+}
+
+rule dynamic_symbols {
+  assert macho.command_size(lc,p + 4) "wrong size for load command" : cmdsize == 80
+  field lc.ilocalsym = uint(p + 8,4,le) as _
+  field lc.nlocalsym = uint(p + 12,4,le) as _
+  field lc.iextdefsym = uint(p + 16,4,le) as _
+  field lc.nextdefsym = uint(p + 20,4,le) as _
+  field lc.iundefsym = uint(p + 24,4,le) as _
+  field lc.nundefsym = uint(p + 28,4,le) as _
+  field lc.tocoff = uint(p + 32,4,le) as off
+  field lc.ntoc = uint(p + 36,4,le) as len
+  bounds(base + off,8 * len,limit)
+  field lc.modtaboff = uint(p + 40,4,le) as off
+  field lc.nmodtab = uint(p + 44,4,le) as len
+  bounds(base + off,(wide ? 56 : 52) * len,limit)
+  field lc.extrefsymoff = uint(p + 48,4,le) as off
+  field lc.nextrefsyms = uint(p + 52,4,le) as len
+  bounds(base + off,4 * len,limit)
+  field lc.indirectsymoff = uint(p + 56,4,le) as off
+  field lc.nindirectsyms = uint(p + 60,4,le) as len
+  bounds(base + off,4 * len,limit)
+  if len != 0 {
+    field lc.indirect_symbols = bytes(base + off,4 * len) as _
+  }
+  field lc.extreloff = uint(p + 64,4,le) as off
+  field lc.nextrel = uint(p + 68,4,le) as len
+  bounds(base + off,8 * len,limit)
+  field lc.locreloff = uint(p + 72,4,le) as off
+  field lc.nlocrel = uint(p + 76,4,le) as len
+  bounds(base + off,8 * len,limit)
+}
+
+rule dyld_info {
+  if cmd == 0x22 {
+    field lc.kind = text(p,4,"LC_DYLD_INFO") as _
+  } else {
+    field lc.kind = text(p,4,"LC_DYLD_INFO_ONLY") as _
+  }
+  assert macho.command_size(lc,p + 4) "wrong size for load command" : cmdsize == 48
+  field lc.rebase_off = uint(p + 8,4,le) as off
+  field lc.rebase_size = uint(p + 12,4,le) as len
+  bounds(base + off,len,limit)
+  if len != 0 {
+    field lc.rebase = bytes(base + off,len) as _
+  }
+  field lc.bind_off = uint(p + 16,4,le) as off
+  field lc.bind_size = uint(p + 20,4,le) as len
+  bounds(base + off,len,limit)
+  if len != 0 {
+    field lc.bind = bytes(base + off,len) as _
+  }
+  field lc.weak_bind_off = uint(p + 24,4,le) as off
+  field lc.weak_bind_size = uint(p + 28,4,le) as len
+  bounds(base + off,len,limit)
+  if len != 0 {
+    field lc.weak_bind = bytes(base + off,len) as _
+  }
+  field lc.lazy_bind_off = uint(p + 32,4,le) as off
+  field lc.lazy_bind_size = uint(p + 36,4,le) as len
+  bounds(base + off,len,limit)
+  if len != 0 {
+    field lc.lazy_bind = bytes(base + off,len) as _
+  }
+  field lc.export_off = uint(p + 40,4,le) as off
+  field lc.export_size = uint(p + 44,4,le) as len
+  bounds(base + off,len,limit)
+  if len != 0 {
+    field lc.export = bytes(base + off,len) as _
+  }
+}
+
+rule linkedit {
+  if cmd == 0x1d {
+    field lc.kind = text(p,4,"LC_CODE_SIGNATURE") as _
+  } else if cmd == 0x1e {
+    field lc.kind = text(p,4,"LC_SEGMENT_SPLIT_INFO") as _
+  } else if cmd == 0x26 {
+    field lc.kind = text(p,4,"LC_FUNCTION_STARTS") as _
+  } else if cmd == 0x29 {
+    field lc.kind = text(p,4,"LC_DATA_IN_CODE") as _
+  } else if cmd == 0x2b {
+    field lc.kind = text(p,4,"LC_DYLIB_CODE_SIGN_DRS") as _
+  } else if cmd == 0x2e {
+    field lc.kind = text(p,4,"LC_LINKER_OPTIMIZATION_HINT") as _
+  } else if cmd == 0x80000033 {
+    field lc.kind = text(p,4,"LC_DYLD_EXPORTS_TRIE") as _
+  } else if cmd == 0x80000034 {
+    field lc.kind = text(p,4,"LC_DYLD_CHAINED_FIXUPS") as _
+  } else if cmd == 0x36 {
+    field lc.kind = text(p,4,"LC_ATOM_INFO") as _
+  } else if cmd == 0x37 {
+    field lc.kind = text(p,4,"LC_FUNCTION_VARIANTS") as _
+  } else if cmd == 0x38 {
+    field lc.kind = text(p,4,"LC_FUNCTION_VARIANT_FIXUPS") as _
+  } else {
+    field lc.kind = text(p,4,"LC_LAZY_LOAD_DYLIB_INFO") as _
+  }
+  assert macho.command_size(lc,p + 4) "wrong size for load command" : cmdsize == 16
+  field lc.dataoff = uint(p + 8,4,le) as off
+  field lc.datasize = uint(p + 12,4,le) as len
+  call data_range
+}
+
+rule data_range {
+  assert macho.data(lc,p) "load command data outside image" : off <= limit - base && len <= limit - base - off
+  if len > 0 {
+    field lc.data = bytes(base + off,len) as _
+  }
+}

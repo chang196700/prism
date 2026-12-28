@@ -1,0 +1,6 @@
+frame sample msb_first be {
+  flags   bits[4]
+  length  bits[4]
+  payload bytes[length]
+  tail    u8 expect 0xFF
+}

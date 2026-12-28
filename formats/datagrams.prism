@@ -1,0 +1,28 @@
+# A standalone UDP segment or the exact transport payload from an IP layer.
+rule datagram {
+  bounds(off,8,off + length)
+  field owner.src_port = uint(off,2,0) as sport
+  field owner.dst_port = uint(off + 2,2,0) as dport
+  field owner.length = uint(off + 4,2,0) as udp_len
+  field owner.checksum = uint(off + 6,2,0) as udp_sum
+  assert udp.length(owner,off + 4) "UDP length outside payload" : between(udp_len,8,length)
+  check udp.extent(owner,off + 4) "UDP length differs from enclosing payload" : udp_len == length
+  field owner.payload = bytes(off + 8,udp_len - 8) as _
+  if udp_sum == 0 {
+    check udp.required(owner,off + 6) "missing IPv6 UDP checksum" : !v6
+    field owner.checksum_omitted = bool(off + 6,2,true) as _
+  } else if has_ip {
+    check udp.checksum(owner,off + 6) "UDP pseudo-header checksum mismatch" : sum16(off,udp_len,seed - length + udp_len) == 65535
+  } else {
+    warn udp.no_pseudoheader(owner,off + 6) "UDP checksum needs IP addresses" : true
+  }
+  if decode_dns && (oneof(sport,53,5353) || oneof(dport,53,5353)) && udp_len >= 20 {
+    let msg = off + 8
+    let dns_end = off + udp_len
+    field stack.dns = object(msg,udp_len - 8)
+    if owner != root {
+      link(dns,owner,"encapsulated_by")
+    }
+    call message
+  }
+}

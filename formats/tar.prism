@@ -1,0 +1,104 @@
+layout tar {
+  probe high "ustar header" if available >= 263 && be(257,5) == 'ustar' && oneof(byte(262),0,32)
+  param entry_limit = 512
+  let p = 0
+  let item_no = 0
+  let done = false
+  let limited = false
+  field root.entries = array(0,0)
+  while !done && item_no <= entry_limit && p < size by p {
+    bounds(p,512)
+    if sum8(p,512) == 0 {
+      bounds(p,1024)
+      check tar.end(entries,p) "expected two empty TAR end blocks" : sum8(p + 512,512) == 0
+      finish(entries,0,p)
+      field root.end_blocks = bytes(p,1024) as _
+      set done = true
+      set p = p + 1024
+    } else if item_no == entry_limit {
+      set limited = true
+      finish(entries,0,p)
+      field root.unparsed = bytes(p,size - p) as _
+      info tar.limit(entries,p) "member preview limit reached" : true
+      set p = size
+    } else {
+      field entries[item_no] = object(p,512) as item
+      field item.name = preview(p,scan(p,100,0)) as _
+      field item.mode = preview(p + 100,scan(p + 100,8,0)) as _
+      field item.uid = preview(p + 108,scan(p + 108,8,0)) as _
+      field item.gid = preview(p + 116,scan(p + 116,8,0)) as _
+      let from = p + 124
+      let until = from + 12
+      let value = 0
+      if byte(from) & 128 {
+        assert tar.size(item,from) "unsupported negative or oversized base-256 size" : be(from,4) == 0x80000000
+        set value = be(from + 4,8)
+      } else {
+        call octal
+      }
+      field item.size = number(p + 124,12,value) as n
+      field item.mtime = preview(p + 136,scan(p + 136,12,0)) as _
+      set from = p + 148
+      set until = p + 156
+      call octal
+      field item.checksum = number(p + 148,8,value) as _
+      field item.type = uint(p + 156,1,0) as kind
+      field item.linkname = preview(p + 157,scan(p + 157,100,0)) as _
+      check tar.checksum(item,p + 148) "TAR header checksum mismatch" : sum8(p,148) + 256 + sum8(p + 156,356) == value
+      field item.magic = preview(p + 257,scan(p + 257,6,0)) as _
+      reset_text()
+      if be(p + 257,5) == 'ustar' {
+        field item.version = preview(p + 263,2) as _
+        field item.user = preview(p + 265,scan(p + 265,32,0)) as _
+        field item.group = preview(p + 297,scan(p + 297,32,0)) as _
+        if byte(p + 262) == 0 {
+          let prefix_len = scan(p + 345,155,0)
+          if prefix_len > 0 {
+            field item.prefix = preview(p + 345,prefix_len) as _
+            append_text(p + 345,prefix_len,256)
+          }
+        }
+      }
+      append_text(p,scan(p,100,0),'/')
+      field item.path = composed(p,scan(p,100,0)) as _
+      if be(p + 257,6) == 0x757374617200 && byte(p + 345) != 0 {
+        segment(last,p + 345,scan(p + 345,155,0))
+      }
+      let padded = (n + 511) & ~511
+      bounds(p + 512,padded)
+      field item.data = bytes(p + 512,n) as _
+      if oneof(kind,'x','g','L','K') {
+        field item.extended = preview(p + 512,n) as _
+      }
+      if padded > n {
+        field item.padding = bytes(p + 512 + n,padded - n) as _
+      }
+      finish(item,p,512 + padded)
+      set p = p + 512 + padded
+      set item_no = item_no + 1
+    }
+  }
+  assert tar.end(entries,p) "missing TAR end blocks" : done || limited
+  field root.entry_count = number(0,p,item_no) as _
+  if p < size {
+    field root.trailing = bytes(p,size - p) as _
+    check tar.padding(entries,p) "nonzero bytes or incomplete block after TAR terminator" : (size - p) % 512 == 0 && sum8(p,size - p) == 0
+  }
+}
+
+rule octal {
+  let begin = from
+  while begin < until && byte(begin) == 32 by begin {
+    set begin = begin + 1
+  }
+  let end = begin
+  while end < until && between(byte(end),'0','7') by end {
+    set end = end + 1
+  }
+  set value = radix(begin,end - begin,8)
+  assert tar.octal(item,from) "expected TAR octal digits" : end > begin
+  while end < until && oneof(byte(end),0,32) by end {
+    set end = end + 1
+  }
+  assert tar.octal(item,from) "invalid TAR octal field" : end == until
+}

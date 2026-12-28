@@ -1,0 +1,32 @@
+* text=auto eol=lf
+*.elf binary
+*.macho binary
+*.png binary
+*.bin binary
+*.rtu binary
+*.tcp binary
+samples/*.pe binary
+samples/*.wasm binary
+samples/*.zip binary
+samples/*.gz binary
+samples/*.tar binary
+samples/*.jpg binary
+samples/*.bmp binary
+samples/*.gif binary
+samples/*.wav binary
+samples/*.webp binary
+samples/*.eth binary
+samples/*.arp binary
+samples/*.udp binary
+samples/*.icmp binary
+samples/*.icmp6 binary
+samples/*.dns binary
+samples/*.pcap binary
+samples/*.pcapng binary
+samples/*.mbap binary
+samples/*.uf2 binary
+samples/*.dtb binary
+samples/*.uimg binary
+formats/ksy/**/*.ksy -text
+samples/log.json -text
+fixtures/ksy/witnesses.tsv text eol=lf

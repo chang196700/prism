@@ -1,0 +1,80 @@
+layout wav {
+  import riff
+  probe high "RIFF WAVE form" if available >= 12 && oneof(be(0,4),'RIFF','RIFX') && be(8,4) == 'WAVE'
+  let form = 'WAVE'
+  let le = be(0,4) == 'RIFF'
+  let d = 0
+  let tag = 0
+  let n = 0
+  let chunk = 0
+  let seen_fmt = false
+  let seen_data = false
+  let pcm = false
+  let stride = 0
+  call riff_chunks
+  check wav.required(root,12) "missing format or audio data" : seen_fmt && seen_data
+}
+
+rule chunk_body {
+  if tag == 'fmt ' {
+    assert wav.fmt(chunk,d) "invalid or duplicate WAVE format chunk" : !seen_fmt && n >= 16
+    set seen_fmt = true
+    field root.fmt = object(d,n)
+    link(fmt,chunk,"stored_in")
+    field fmt.format = uint(d,2,le) as codec
+    field fmt.channels = uint(d + 2,2,le) as channels
+    field fmt.sample_rate = uint(d + 4,4,le) as rate
+    field fmt.byte_rate = uint(d + 8,4,le) as byte_rate
+    field fmt.block_align = uint(d + 12,2,le) as stride
+    field fmt.bits_per_sample = uint(d + 14,2,le) as bits
+    if n > 16 {
+      assert wav.extra(fmt,d + 16) "truncated wave format extension" : n >= 18 && read(d + 16,2,le) <= n - 18
+      field fmt.extra_size = uint(d + 16,2,le) as extra
+      field fmt.extra = bytes(d + 18,extra) as _
+    }
+    if codec == 0xfffe {
+      assert wav.extensible(fmt,d) "missing extensible WAVE fields" : n >= 40 && extra >= 22
+      field fmt.valid_bits = uint(d + 18,2,le) as _
+      field fmt.channel_mask = uint(d + 20,4,le) as _
+      field fmt.subformat = hexstr(d + 24,16,0) as _
+      if be(d + 28,4) == 0x00001000 && be(d + 32,8) == 0x800000aa00389b71 {
+        set codec = read(d + 24,4,le)
+      }
+    }
+    set pcm = oneof(codec,1,3)
+    check wav.channels(fmt,d + 2) "zero rate, channel count or block alignment" : channels > 0 && rate > 0 && stride > 0
+    if pcm {
+      check wav.align(fmt,d + 12) "inconsistent PCM sample width, alignment or byte rate" : bits > 0 && stride == channels * ((bits + 7) / 8) && byte_rate == rate * stride
+    }
+  } else if tag == 'data' {
+    check wav.order(chunk,d) "audio data precedes format" : seen_fmt
+    set seen_data = true
+    field root.audio = bytes(d,n) as _
+    link(last,chunk,"stored_in")
+    if pcm && stride != 0 {
+      check wav.frames(chunk,d) "PCM data ends inside a frame" : n % stride == 0
+      field chunk.frame_count = number(d - 4,4,n / stride) as _
+    }
+  } else if tag == 'fact' {
+    bounds(d,4,d + n)
+    field chunk.sample_length = uint(d,4,le) as _
+  } else if tag == 'LIST' {
+    bounds(d,4,d + n)
+    field chunk.list_type = preview(d,4) as _
+    if be(d,4) == 'INFO' {
+      field chunk.items = array(d + 4,n - 4) as items
+      let pos = d + 4
+      let j = 0
+      while pos < d + n by pos {
+        bounds(pos,8,d + n)
+        let len = read(pos + 4,4,le)
+        bounds(pos + 8,len + (len & 1),d + n)
+        field items[j] = object(pos,len + 8) as item
+        field item.id = preview(pos,4) as _
+        field item.value = preview(pos + 8,scan(pos + 8,len,0)) as _
+        set pos = pos + 8 + len + (len & 1)
+        set j = j + 1
+      }
+    }
+  }
+}

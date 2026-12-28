@@ -1,0 +1,143 @@
+# The envelope is [base,stop), with sibling protocol trees under stack.
+rule internet_packet {
+  bounds(base,1,stop)
+  let header_length = 0
+  let off = base
+  let length = 0
+  let has_ip = true
+  let seed = 0
+  let fragmented = false
+  let source_route = false
+  if v6 {
+    bounds(base,40,stop)
+    field stack.ipv6 = object(base,40) as ip
+    field ip.version = bits(base,0,4) as _
+    assert ipv6.version(ip,base) "expected IPv6 version 6" : byte(base) >> 4 == 6
+    field ip.traffic_class = bits(base,4,8) as _
+    field ip.flow_label = bits(base + 1,4,20) as _
+    field ip.payload_length = uint(base + 4,2,0) as length
+    field ip.next_header = uint(base + 6,1,0) as proto
+    field ip.hop_limit = uint(base + 7,1,0) as _
+    field ip.src = hexstr(base + 8,16,2) as _
+    field ip.dst = hexstr(base + 24,16,2) as _
+    set off = base + 40
+    bounds(off,length,stop)
+    check ipv6.length(ip,base + 4) "invalid empty IPv6 packet or unsupported jumbogram" : length != 0 || proto == 59
+    set seed = sum16(base + 8,32,0)
+    if length != 0 && oneof(proto,0,43,44,51,60) {
+      call extensions
+    }
+  } else {
+    set header_length = (byte(base) & 15) * 4
+    field stack.ipv4 = object(base,min(header_length,stop - base)) as ip
+    field ip.version = bits(base,0,4) as _
+    field ip.ihl = bits(base,4,4) as _
+    assert ipv4.header(ip,base) "invalid version or header length" : byte(base) >> 4 == 4 && header_length >= 20
+    bounds(base,header_length,stop)
+    field ip.dscp_ecn = uint(base + 1,1,0) as _
+    field ip.total_length = uint(base + 2,2,0) as length
+    assert ipv4.length(ip,base + 2) "packet shorter than header" : length >= header_length
+    field ip.identification = uint(base + 4,2,0) as _
+    field ip.flags = bits(base + 6,0,3) as _
+    field ip.fragment_offset = bits(base + 6,3,13) as _
+    check ipv4.flags(ip,base + 6) "reserved flag is set" : (byte(base + 6) & 128) == 0
+    field ip.ttl = uint(base + 8,1,0) as _
+    field ip.protocol = uint(base + 9,1,0) as proto
+    field ip.checksum = uint(base + 10,2,0) as _
+    field ip.src = dotted(base + 12,4) as _
+    field ip.dst = dotted(base + 16,4) as _
+    check ipv4.checksum(ip,base + 10) "IPv4 header checksum mismatch" : sum16(base,header_length,0) == 65535
+    set owner = ip
+    if header_length > 20 {
+      call options
+      # Source routes can change the final pseudo-header destination.
+      if source_route {
+        set has_ip = false
+      }
+    }
+    bounds(base,length,stop)
+    set off = base + header_length
+    set length = length - header_length
+    set fragmented = (be(base + 6,2) & 0x3fff) != 0
+    set seed = sum16(base + 12,8,0)
+  }
+  if parent != root {
+    link(ip,parent,"encapsulated_by")
+  }
+  set seed = seed + proto + length
+  if fragmented {
+    field stack.fragment = bytes(off,length) as _
+    if v6 {
+      warn ipv6.fragment(ip,off) "transport validation needs reassembly" : true
+    } else {
+      warn ipv4.fragment(ip,base + 6) "transport validation needs reassembly" : true
+    }
+  } else if proto == 6 {
+    field stack.tcp = object(off,length) as owner
+    link(owner,ip,"encapsulated_by")
+    call segment
+  } else if proto == 17 {
+    field stack.udp = object(off,length) as owner
+    link(owner,ip,"encapsulated_by")
+    call datagram
+  } else if (proto == 1 && !v6) || (proto == 58 && v6) {
+    if v6 {
+      field stack.icmpv6 = object(off,length) as owner
+    } else {
+      field stack.icmp = object(off,length) as owner
+      set seed = 0
+    }
+    link(owner,ip,"encapsulated_by")
+    call control_message
+  } else if !v6 || length != 0 {
+    field stack.payload = bytes(off,length) as _
+  }
+  if off + length < stop {
+    field stack.padding = bytes(off + length,stop - off - length) as _
+  }
+}
+
+rule extensions {
+  field ip.extensions = array(off,0) as exts
+  let ei = 0
+  while !fragmented && oneof(proto,0,43,44,51,60) by off {
+    bounds(off,2,off + length)
+    let el = proto == 44 ? 8 : (proto == 51 ? (byte(off + 1) + 2) * 4 : (byte(off + 1) + 1) * 8)
+    assert ipv6.extension(ip,off) "invalid IPv6 extension length" : el <= length && (proto != 51 || el >= 12)
+    field exts[ei] = object(off,el) as ext
+    field ext.next_header = uint(off,1,0) as _
+    if proto == 44 {
+      field ext.kind = text(off,el,"fragment") as _
+      field ext.fragment_offset = bits(off + 2,0,13) as _
+      field ext.more = bits(off + 3,7,1) as _
+      field ext.identification = uint(off + 4,4,0) as _
+      set fragmented = (be(off + 2,2) & 0xfff9) != 0
+    } else {
+      if proto == 0 {
+        check ipv6.hop(ext,off) "hop-by-hop header must be first" : ei == 0
+        field ext.kind = text(off,el,"hop-by-hop") as _
+      } else if proto == 60 {
+        field ext.kind = text(off,el,"destination") as _
+      } else if proto == 43 {
+        field ext.kind = text(off,el,"routing") as _
+        field ext.routing_type = uint(off + 2,1,0) as _
+        field ext.segments_left = uint(off + 3,1,0) as _
+        if byte(off + 3) != 0 {
+          set has_ip = false
+        }
+      } else {
+        field ext.kind = text(off,el,"authentication") as _
+        field ext.spi = uint(off + 4,4,0) as _
+        field ext.sequence = uint(off + 8,4,0) as _
+      }
+      field ext.length = uint(off + 1,1,0) as _
+      field ext.data = bytes(off + 2,el - 2) as _
+    }
+    set proto = byte(off)
+    set length = length - el
+    set off = off + el
+    set ei = ei + 1
+  }
+  finish(exts,base + 40,off - base - 40)
+  finish(ip,base,off - base)
+}

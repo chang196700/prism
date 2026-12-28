@@ -1,0 +1,241 @@
+layout wasm {
+  probe high "WebAssembly module" if available >= 8 && be(0,8) == 0x0061736d01000000
+  param entry_limit = 512
+  field root.header = object(0,8)
+  field header.magic = bytes(0,4) as _
+  field header.version = uint(4,4,1)
+  assert wasm.magic(header,0) "expected a WebAssembly binary" : be(0,4) == 0x0061736d
+  assert wasm.version(header,4) "expected a core version 1 module" : version == 1
+  field root.sections = array(8,size - 8)
+  let cursor = 8
+  let index = 0
+  let limit = size
+  let value = 0
+  let begin = 0
+  let rank = 0
+  let funcs = 0
+  let bodies = 0
+  let declared = 0
+  let have_count = false
+  let segments = 0
+  while cursor < size by cursor {
+    let p = cursor
+    let id = byte(p)
+    set cursor = p + 1
+    set limit = size
+    call leb32
+    bounds(cursor,value)
+    set limit = cursor + value
+    field sections[index] = object(p,limit - p) as sec
+    field sec.id = uint(p,1,0) as _
+    field sec.size = number(begin,cursor - begin,value) as _
+    field sec.payload = bytes(cursor,value) as _
+    assert wasm.id(sec,p) "unknown core section" : id <= 13
+    if id != 0 {
+      let order = id == 13 ? 6 : (id == 12 ? 11 : (id >= 10 ? id + 2 : (id >= 6 ? id + 1 : id)))
+      check wasm.order(sec,p) "duplicate or out-of-order section" : rank < order
+      set rank = order
+    }
+    if id == 0 {
+      call name
+      field sec.name = preview(cursor - value,value) as _
+      field sec.content = bytes(cursor,limit - cursor) as _
+    } else if id == 8 || id == 12 {
+      call leb32
+      if id == 8 {
+        field sec.start_index = number(begin,cursor - begin,value) as _
+      } else {
+        set have_count = true
+        set declared = value
+        field sec.data_count = number(begin,cursor - begin,value) as _
+      }
+      check wasm.size(sec,cursor) "section size disagrees with its contents" : cursor == limit
+    } else {
+      call leb32
+      field sec.count = number(begin,cursor - begin,value) as count
+      assert wasm.count(sec,cursor) "entry count exceeds section length" : count <= limit - cursor
+      if id == 3 {
+        set funcs = count
+      } else if id == 10 {
+        set bodies = count
+      } else if id == 11 {
+        set segments = count
+      }
+      if oneof(id,1,2,3,5,7,10) {
+        field sec.entries = array(cursor,limit - cursor) as entries
+        let i = 0
+        let opaque = false
+        while i < min(count,entry_limit) && !opaque by i {
+          let start = cursor
+          field entries[i] = object(cursor,0) as item
+          if id == 1 {
+            bounds(cursor,1,limit)
+            if byte(cursor) == 0x60 {
+              field item.form = uint(cursor,1,0) as _
+              set cursor = cursor + 1
+              call leb32
+              bounds(cursor,value,limit)
+              field item.parameters = bytes(cursor,value) as _
+              call value_types
+              if !opaque {
+                call leb32
+                bounds(cursor,value,limit)
+                field item.results = bytes(cursor,value) as _
+                call value_types
+              }
+            } else {
+              set opaque = true
+            }
+          } else if id == 2 || id == 7 {
+            if id == 2 {
+              call name
+              field item.module = preview(cursor - value,value) as _
+            }
+            call name
+            field item.name = preview(cursor - value,value) as _
+            bounds(cursor,1,limit)
+            field item.kind = uint(cursor,1,0) as kind
+            set cursor = cursor + 1
+            assert wasm.kind(item,cursor - 1) "invalid external kind" : kind <= 4
+            if id == 7 {
+              call leb32
+              field item.index = number(begin,cursor - begin,value) as _
+            } else if kind == 0 {
+              call type_index
+            } else if kind == 1 {
+              bounds(cursor,1,limit)
+              field item.element_type = uint(cursor,1,0) as _
+              if oneof(byte(cursor),0x63,0x64) {
+                set opaque = true
+              } else {
+                set cursor = cursor + 1
+                call limits
+              }
+            } else if kind == 2 {
+              call limits
+            } else if kind == 3 {
+              bounds(cursor,2,limit)
+              field item.value_type = uint(cursor,1,0) as _
+              if oneof(byte(cursor),0x63,0x64) {
+                set opaque = true
+              } else {
+                field item.mutable = uint(cursor + 1,1,0) as _
+                set cursor = cursor + 2
+              }
+            } else {
+              bounds(cursor,1,limit)
+              field item.attribute = uint(cursor,1,0) as _
+              set cursor = cursor + 1
+              call type_index
+            }
+          } else if id == 3 {
+            call type_index
+          } else if id == 5 {
+            call limits
+          } else {
+            call leb32
+            field item.body_size = number(begin,cursor - begin,value) as body_size
+            bounds(cursor,body_size,limit)
+            let end = cursor + body_size
+            assert wasm.body(item,cursor) "function body too short" : body_size >= 2
+            let old_limit = limit
+            set limit = end - 1
+            call leb32
+            field item.local_groups = number(begin,cursor - begin,value) as locals
+            let j = 0
+            let pos = cursor
+            while j < locals && !opaque by j {
+              call leb32
+              bounds(cursor,1,limit)
+              set opaque = oneof(byte(cursor),0x63,0x64)
+              set cursor = cursor + 1
+              set j = j + 1
+            }
+            if !opaque {
+              field item.locals = bytes(pos,cursor - pos) as _
+              field item.instructions = bytes(cursor,end - cursor) as _
+            }
+            check wasm.end(item,end - 1) "function lacks end opcode" : byte(end - 1) == 0x0b
+            set limit = old_limit
+            set cursor = end
+          }
+          if opaque {
+            info wasm.extension(item,start) "extended type retained as raw section data" : true
+            field item.remainder = bytes(start,limit - start) as _
+            set cursor = limit
+          }
+          finish(item,start,cursor - start)
+          set i = i + 1
+        }
+        if !opaque && i < count {
+          info wasm.limit(sec,cursor) "section entry preview limit reached" : true
+          field sec.remainder = bytes(cursor,limit - cursor) as _
+        } else {
+          check wasm.size(sec,cursor) "section size disagrees with its contents" : cursor == limit
+        }
+      } else {
+        field sec.items = bytes(cursor,limit - cursor) as _
+      }
+    }
+    set cursor = limit
+    set index = index + 1
+  }
+  check wasm.functions(sections,8) "function and code section counts differ" : funcs == bodies
+  check wasm.data(sections,8) "data count disagrees with data section" : !have_count || segments == declared
+  field root.section_count = number(8,size - 8,index) as _
+}
+
+rule leb32 {
+  set begin = cursor
+  set value = 0
+  let more = true
+  while more by cursor {
+    bounds(cursor,1,limit)
+    let octet = byte(cursor)
+    let k = cursor - begin
+    assert wasm.leb(root,cursor) "unsigned LEB128 overflows 32 bits" : k < 4 || octet < 16
+    set value = value | ((octet & 127) << (k * 7))
+    set more = octet & 128
+    set cursor = cursor + 1
+  }
+}
+
+rule name {
+  call leb32
+  bounds(cursor,value,limit)
+  let until = cursor + value
+  while cursor < until by cursor {
+    let width = utf8_width(cursor)
+    assert wasm.utf8(sec,cursor) "invalid UTF-8 name" : width > 0 && cursor + width <= until
+    set cursor = cursor + width
+  }
+}
+
+rule value_types {
+  let stop = cursor + value
+  while cursor < stop && !opaque by cursor {
+    set opaque = oneof(byte(cursor),0x63,0x64)
+    set cursor = cursor + 1
+  }
+}
+
+rule type_index {
+  call leb32
+  field item.type_index = number(begin,cursor - begin,value) as _
+}
+
+rule limits {
+  call leb32
+  field item.flags = number(begin,cursor - begin,value) as flags
+  if flags > 3 {
+    set opaque = true
+  } else {
+    call leb32
+    field item.minimum = number(begin,cursor - begin,value) as lo
+    if flags & 1 {
+      call leb32
+      field item.maximum = number(begin,cursor - begin,value) as hi
+      check wasm.limits(item,begin) "maximum smaller than minimum" : hi >= lo
+    }
+  }
+}

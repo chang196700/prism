@@ -1,0 +1,7 @@
+layout dns {
+  import dns_message
+  let dns = root
+  let msg = 0
+  let dns_end = size
+  call message
+}

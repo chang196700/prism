@@ -1,0 +1,55 @@
+[package]
+name = "prism-formats"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[features]
+default = ["all"]
+all = [
+    "elf", "png", "net", "modbus", "json", "macho", "pe", "wasm", "zip", "gzip", "tar",
+    "jpeg", "bmp", "gif", "wav", "webp", "ethernet", "arp", "ipv6", "udp", "icmp",
+    "icmpv6", "dns", "pcap", "pcapng", "modbus-tcp", "uf2", "dtb", "uimage",
+]
+elf = []
+macho = []
+png = []
+net = ["ipv4", "tcp"]
+ipv4 = []
+tcp = []
+pe = []
+wasm = []
+zip = []
+gzip = []
+tar = []
+jpeg = []
+bmp = []
+gif = []
+wav = []
+webp = []
+ethernet = []
+arp = []
+ipv6 = []
+udp = []
+icmp = []
+icmpv6 = []
+dns = []
+pcap = []
+pcapng = []
+modbus-tcp = []
+uf2 = []
+dtb = []
+uimage = []
+modbus = []
+json = []
+ksy-data = []
+
+[dependencies]
+prism-core.workspace = true
+prism-layout.workspace = true
+
+[build-dependencies]
+prism-schema.workspace = true
+serde.workspace = true
+toml = { version = "0.9", default-features = false, features = ["std", "parse", "serde"] }

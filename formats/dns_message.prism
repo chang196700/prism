@@ -1,0 +1,150 @@
+# A DNS datagram. Compression offsets use the message origin, including in a capture.
+rule message {
+  bounds(msg,12,dns_end)
+  field dns.header = object(msg,12) as dh
+  field dh.id = uint(msg,2,0) as _
+  field dh.flags = uint(msg + 2,2,0) as _
+  field dh.response = bits(msg + 2,0,1) as _
+  field dh.opcode = bits(msg + 2,1,4) as _
+  field dh.authoritative = bits(msg + 2,5,1) as _
+  field dh.truncated = bits(msg + 2,6,1) as _
+  field dh.recursion_desired = bits(msg + 2,7,1) as _
+  field dh.recursion_available = bits(msg + 3,0,1) as _
+  field dh.authenticated_data = bits(msg + 3,2,1) as _
+  field dh.checking_disabled = bits(msg + 3,3,1) as _
+  field dh.rcode = bits(msg + 3,4,4) as _
+  field dh.qdcount = uint(msg + 4,2,0) as _
+  field dh.ancount = uint(msg + 6,2,0) as _
+  field dh.nscount = uint(msg + 8,2,0) as _
+  field dh.arcount = uint(msg + 10,2,0) as _
+  check dns.flags(dh,msg + 3) "reserved DNS flag set" : (byte(msg + 3) & 64) == 0
+  let dc = msg + 12
+  let group = 0
+  while group < 4 by group {
+    let first = dc
+    let entries = be(msg + 4 + 2 * group,2)
+    if group == 0 {
+      field dns.questions = array(dc,0) as rows
+    } else if group == 1 {
+      field dns.answers = array(dc,0) as rows
+    } else if group == 2 {
+      field dns.authorities = array(dc,0) as rows
+    } else {
+      field dns.additionals = array(dc,0) as rows
+    }
+    let ri = 0
+    while ri < entries by ri {
+      let rr_start = dc
+      field rows[ri] = object(dc,0) as rr
+      let name_owner = rr
+      let name_end = dns_end
+      call domain
+      bounds(dc,group == 0 ? 4 : 10,dns_end)
+      field rr.type = uint(dc,2,0) as rr_type
+      field rr.class = uint(dc + 2,2,0) as _
+      set dc = dc + 4
+      if group != 0 {
+        field rr.ttl = uint(dc,4,0) as _
+        field rr.rdlength = uint(dc + 4,2,0) as rdlen
+        set dc = dc + 6
+        bounds(dc,rdlen,dns_end)
+        set name_end = dc + rdlen
+        if rr_type == 1 && (be(dc - 8,2) & 0x7fff) == 1 {
+          assert dns.address(rr,dc) "A record requires four address bytes" : rdlen == 4
+          field rr.address = dotted(dc,4) as _
+        } else if rr_type == 28 && (be(dc - 8,2) & 0x7fff) == 1 {
+          assert dns.address(rr,dc) "AAAA record requires sixteen address bytes" : rdlen == 16
+          field rr.address = hexstr(dc,16,2) as _
+        } else if oneof(rr_type,2,5,12,15,33) && rdlen > 0 {
+          field rr.rdata = object(dc,rdlen) as name_owner
+          if rr_type == 15 {
+            bounds(dc,2,name_end)
+            field name_owner.preference = uint(dc,2,0) as _
+            set dc = dc + 2
+          } else if rr_type == 33 {
+            bounds(dc,6,name_end)
+            field name_owner.priority = uint(dc,2,0) as _
+            field name_owner.weight = uint(dc + 2,2,0) as _
+            field name_owner.port = uint(dc + 4,2,0) as _
+            set dc = dc + 6
+          }
+          call domain
+          check dns.rdata(rr,dc) "domain name does not fill record data" : dc == name_end
+        } else if rr_type == 16 {
+          field rr.strings = array(dc,rdlen) as txt
+          let ti = 0
+          while dc < name_end by dc {
+            let chars = byte(dc)
+            bounds(dc + 1,chars,name_end)
+            field txt[ti] = preview(dc + 1,chars) as _
+            set dc = dc + 1 + chars
+            set ti = ti + 1
+          }
+        } else {
+          field rr.data = bytes(dc,rdlen) as _
+        }
+        set dc = name_end
+      }
+      finish(rr,rr_start,dc - rr_start)
+      set ri = ri + 1
+    }
+    finish(rows,first,dc - first)
+    set group = group + 1
+  }
+  check dns.length(dh,dc) "trailing bytes after DNS message" : dc == dns_end
+}
+
+rule domain {
+  # Only follow backward references to an earlier suffix. Each suffix
+  # must finish before the referring name. Save the resume point once.
+  let cursor = dc
+  let ceiling = dc
+  let until = name_end
+  let resume = 0
+  let expanded = 1
+  let step = 0
+  let li = 0
+  field name_owner.labels = array(dc,0) as labels
+  reset_text()
+  while cursor < until && byte(cursor) != 0 by step {
+    assert dns.depth(labels,cursor) "too many compression pointers or labels" : step < 256
+    let octet = byte(cursor)
+    if octet >= 192 {
+      bounds(cursor,2,until)
+      let dest = msg + (be(cursor,2) & 0x3fff)
+      assert dns.pointer(labels,cursor) "invalid forward or cyclic compression pointer" : dest >= msg + 12 && dest < ceiling
+      if resume == 0 {
+        set resume = cursor + 2
+        field name_owner.pointer = bits(cursor,2,14) as _
+      } else {
+        segment(labels,ceiling,cursor + 2 - ceiling)
+      }
+      set until = ceiling
+      set ceiling = dest
+      set cursor = dest
+    } else {
+      assert dns.label(labels,cursor) "reserved label tag or overlong DNS name" : octet <= 63 && expanded + octet + 1 <= 255
+      bounds(cursor + 1,octet,until)
+      field labels[li] = preview(cursor + 1,octet) as _
+      append_text(cursor + 1,octet,'.')
+      set expanded = expanded + octet + 1
+      set cursor = cursor + octet + 1
+      set li = li + 1
+    }
+    set step = step + 1
+  }
+  assert dns.termination(labels,cursor) "missing DNS name terminator" : cursor < until
+  if resume == 0 {
+    set resume = cursor + 1
+  } else {
+    segment(labels,ceiling,cursor + 1 - ceiling)
+  }
+  finish(labels,dc,resume - dc)
+  if li == 0 {
+    field name_owner.name = text(dc,resume - dc,".") as _
+  } else {
+    field name_owner.name = composed(dc,resume - dc) as _
+  }
+  link(last,labels,"depends_on")
+  set dc = resume
+}

@@ -1,0 +1,111 @@
+layout gif {
+  probe high "GIF87a or GIF89a" if available >= 6 && oneof(be(0,6),'GIF87a','GIF89a')
+  field root.header = object(0,13)
+  field header.signature = preview(0,3) as _
+  field header.version = preview(3,3) as _
+  assert gif.magic(header,0) "expected GIF87a or GIF89a" : oneof(be(0,6),'GIF87a','GIF89a')
+  field header.width = uint(6,2,1) as w
+  field header.height = uint(8,2,1) as h
+  field header.global_table = bits(10,0,1) as global
+  field header.color_resolution = bits(10,1,3) as _
+  field header.sort = bits(10,4,1) as _
+  field header.table_code = bits(10,5,3) as code
+  field header.background = uint(11,1,0) as bg
+  field header.pixel_aspect = uint(12,1,0) as _
+  check gif.screen(header,6) "invalid logical screen dimensions" : w > 0 && h > 0
+  let p = 13
+  if global {
+    let colors = 2 << code
+    check gif.background(header,11) "background index outside color table" : bg < colors
+    field root.palette = bytes(p,3 * colors) as _
+    set p = p + 3 * colors
+  }
+  let start = p
+  let i = 0
+  let frames = 0
+  field root.blocks = array(p,0)
+  while p < size && byte(p) != 0x3b by p {
+    let at = p
+    field blocks[i] = object(p,0) as block
+    field block.introducer = uint(p,1,0) as tag
+    set p = p + 1
+    if tag == 0x2c {
+      field block.left = uint(p,2,1) as x
+      field block.top = uint(p + 2,2,1) as y
+      field block.width = uint(p + 4,2,1) as width
+      field block.height = uint(p + 6,2,1) as height
+      check gif.frame(block,p) "image outside logical screen" : width > 0 && height > 0 && x + width <= w && y + height <= h
+      field block.local_table = bits(p + 8,0,1) as local
+      field block.interlaced = bits(p + 8,1,1) as _
+      field block.sort = bits(p + 8,2,1) as _
+      field block.table_code = bits(p + 8,5,3) as code
+      set p = p + 9
+      if local {
+        field block.palette = bytes(p,6 << code) as _
+        set p = p + (6 << code)
+      }
+      field block.lzw_min_code_size = uint(p,1,0) as lzw
+      check gif.lzw(block,p) "invalid minimum LZW code size" : between(lzw,2,8)
+      set p = p + 1
+      set frames = frames + 1
+      call subblocks
+    } else if tag == 0x21 {
+      field block.label = uint(p,1,0) as label
+      set p = p + 1
+      if label == 0xf9 {
+        bounds(p,6)
+        assert gif.control(block,p) "malformed graphic control extension" : byte(p) == 4 && byte(p + 5) == 0
+        field block.disposal = bits(p + 1,3,3) as _
+        field block.user_input = bits(p + 1,6,1) as _
+        field block.transparent = bits(p + 1,7,1) as _
+        field block.delay_cs = uint(p + 2,2,1) as _
+        field block.transparent_index = uint(p + 4,1,0) as _
+        set p = p + 6
+      } else {
+        if label == 0xff {
+          assert gif.application(block,p) "invalid application extension" : byte(p) == 11
+          field block.application = preview(p + 1,8) as _
+          field block.authentication = preview(p + 9,3) as _
+          set p = p + 12
+          if oneof(be(p - 11,8),'NETSCAPE','ANIMEXTS') && byte(p) == 3 && byte(p + 1) == 1 {
+            field block.loop_count = uint(p + 2,2,1) as _
+          }
+        } else if label == 0xfe && byte(p) != 0 {
+          field block.comment = preview(p + 1,byte(p)) as _
+        } else if label == 1 {
+          assert gif.text(block,p) "invalid plain text extension" : byte(p) == 12
+          field block.grid = bytes(p + 1,12) as _
+          set p = p + 13
+        }
+        call subblocks
+      }
+    } else {
+      assert gif.block(block,at) "unknown GIF block introducer" : false
+    }
+    finish(block,at,p - at)
+    set i = i + 1
+  }
+  finish(blocks,start,p - start)
+  field root.frame_count = number(start,p - start,frames) as _
+  assert gif.trailer(blocks,p) "missing GIF trailer" : p < size && byte(p) == 0x3b
+  field root.trailer = uint(p,1,0) as _
+  check gif.trailing(blocks,p + 1) "data after GIF trailer" : p + 1 == size
+}
+
+rule subblocks {
+  let from = p
+  let count = 0
+  let total = 0
+  while byte(p) != 0 by p {
+    let n = byte(p)
+    bounds(p + 1,n)
+    set total = total + n
+    set p = p + n + 1
+    set count = count + 1
+  }
+  field block.sub_blocks = bytes(from,p - from) as _
+  field block.sub_block_count = number(from,p - from,count) as _
+  field block.payload_size = number(from,p - from,total) as _
+  check gif.data(block,from) "empty GIF image data" : tag != 0x2c || total != 0
+  set p = p + 1
+}

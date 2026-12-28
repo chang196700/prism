@@ -1,0 +1,48 @@
+[package]
+name = "prism-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+license = "MIT"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+prism-layout = { path = "../crates/prism-layout" }
+prism = { path = "../crates/prism" }
+
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "embedded"
+path = "fuzz_targets/embedded.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "descriptions"
+path = "fuzz_targets/descriptions.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "interpreted"
+path = "fuzz_targets/interpreted.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "program"
+path = "fuzz_targets/program.rs"
+test = false
+doc = false
+bench = false

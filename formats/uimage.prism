@@ -1,0 +1,55 @@
+layout uimage {
+  probe high "U-Boot legacy image" if available >= 4 && be(0,4) == 0x27051956
+  field root.header = object(0,64)
+  field header.magic = uint(0,4,0)
+  assert uimage.magic(header,0) "invalid U-Boot legacy image signature" : magic == 0x27051956
+  field header.header_crc = uint(4,4,0) as hc
+  field header.timestamp = uint(8,4,0) as _
+  field header.data_size = uint(12,4,0) as n
+  field header.load_address = uint(16,4,0) as _
+  field header.entry = uint(20,4,0) as _
+  field header.data_crc = uint(24,4,0) as dc
+  field header.os = uint(28,1,0) as _
+  field header.architecture = uint(29,1,0) as _
+  field header.type = uint(30,1,0) as kind
+  field header.compression = uint(31,1,0) as _
+  field header.name = preview(32,scan(32,32,0)) as _
+  # The header CRC is calculated with bytes 4..8 set to zero.
+  let acc = crc(0,4,0xedb88320,0xffffffff,0)
+  let k = 0
+  while k < 32 by k {
+    set acc = (acc >> 1) ^ ((acc & 1) ? 0xedb88320 : 0)
+    set k = k + 1
+  }
+  check uimage.header_crc(header,4) "U-Boot header CRC mismatch" : crc(8,56,0xedb88320,acc,0xffffffff) == hc
+  field root.data = bytes(64,n)
+  check uimage.data_crc(data,24) "U-Boot data CRC mismatch" : crc(64,n,0xedb88320,0xffffffff,0xffffffff) == dc
+  let end = 64 + n
+  if oneof(kind,4,6) {
+    let p = 64
+    let count = 0
+    let done = false
+    while !done by p {
+      bounds(p,4,end)
+      set done = be(p,4) == 0
+      set count = count + !done
+      set p = p + 4
+    }
+    field root.size_table = bytes(64,p - 64) as _
+    field root.components = array(p,end - p)
+    let i = 0
+    while i < count by i {
+      let len = be(64 + i * 4,4)
+      bounds(p,len,end)
+      field components[i] = object(p,len) as part
+      field part.size = uint(64 + i * 4,4,0) as _
+      field part.data = bytes(p,len) as _
+      set i = i + 1
+      set p = p + (i < count ? ((len + 3) & ~3) : len)
+    }
+    check uimage.table(components,64) "component table disagrees with payload length" : count > 0 && p == end
+  }
+  if end < size {
+    field root.trailing = bytes(end,size - end) as _
+  }
+}

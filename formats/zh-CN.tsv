@@ -1,0 +1,296 @@
+arp.addresses	ARP 地址长度与类型不符
+arp.length	ARP 地址长度为零
+bmp.compressed	压缩像素保留为原始字节
+bmp.depth	位图色深无效
+bmp.dib	不支持此 DIB 头长度
+bmp.dimensions	位图宽度或高度无效
+bmp.length	像素数组长度与行跨度不符
+bmp.magic	缺少 BMP 签名
+bmp.offset	像素数组偏移无效
+bmp.orientation	自上而下的位图使用了不支持的压缩方式
+bmp.planes	颜色平面数必须为 1
+bmp.size	BMP 声明的文件大小与实际不符
+capture.limit	已达到记录预览上限
+capture.partial	报文在采集时被截断
+dns.address	DNS 地址记录长度与地址类型不符
+dns.depth	DNS 压缩指针或标签过多
+dns.flags	设置了 DNS 保留位
+dns.label	DNS 标签类型保留或域名过长
+dns.length	DNS 消息后有多余字节
+dns.pointer	DNS 压缩指针前向引用或成环
+dns.rdata	域名长度与记录数据长度不符
+dns.termination	DNS 域名缺少结束标记
+dtb.begin	缺少 FDT_BEGIN_NODE 标记
+dtb.close	属性与子节点后缺少 FDT_END_NODE 标记
+dtb.end	缺少 FDT_END 标记
+dtb.length	FDT_END 后有多余数据
+dtb.magic	FDT 签名无效
+dtb.name	属性名为空或未终止
+dtb.node	节点名称无效或未终止
+dtb.offset	FDT 数据块偏移或对齐无效
+dtb.overlap	结构块与字符串块重叠或范围无效
+dtb.ref	属性名超出字符串块
+dtb.reserve	内存保留表与其他块重叠
+dtb.size	FDT 总长度无效
+dtb.version	不支持此 FDT 版本
+elf.class	无法识别 ELF 位宽
+elf.ehsize	ELF 文件头长度不符
+elf.endian	ELF 字节序无效
+elf.index	表项下标越界
+elf.load_size	段的文件长度超过内存长度
+elf.magic	文件签名错误
+elf.name	节名称超出字符串表
+elf.selection	仅校验了选定的表项
+elf.shnum	无效的扩展节计数
+elf.shstrndx	节字符串表索引越界
+elf.string	节名称缺少结束标志
+elf.table	表缺失或表项太短
+elf.version	不支持的 ELF 版本
+ethernet.length	以太网类型或 IEEE 802.3 载荷长度无效
+ethernet.vlan	使用了保留的 VLAN 标识符
+gif.application	应用扩展无效
+gif.background	背景色索引超出调色板
+gif.block	未知的 GIF 块起始标记
+gif.control	图形控制扩展格式错误
+gif.data	GIF 图像数据为空
+gif.frame	图像超出逻辑画布
+gif.lzw	LZW 最小码长无效
+gif.magic	需要 GIF87a 或 GIF89a 签名
+gif.screen	GIF 逻辑画布尺寸无效
+gif.text	纯文本扩展无效
+gif.trailer	缺少 GIF 结束标记
+gif.trailing	GIF 结束标记后有多余数据
+gzip.data_crc	gzip 数据 CRC-32 不符
+gzip.deflate	DEFLATE 块类型为保留值
+gzip.final	缺少 DEFLATE 结束块
+gzip.flags	设置了 gzip 保留位
+gzip.header_crc	gzip 头部 CRC-16 不符
+gzip.opaque	校验压缩或串接的数据需完整解压
+gzip.signature	需要采用 DEFLATE 的 gzip 成员
+gzip.size	gzip 解压后长度不符
+gzip.stored	DEFLATE 未压缩块长度的反码不符
+gzip.text	gzip 文件名或注释未终止
+icmp.checksum	ICMP 校验和不符
+icmp.code	ICMP 回显或邻居发现报文的代码无效
+icmp.no_pseudoheader	校验 ICMPv6 需要 IP 地址
+ipv4.checksum	IPv4 首部校验和不符
+ipv4.flags	设置了保留标志
+ipv4.fragment	校验传输层需要完整分片
+ipv4.header	IPv4 版本或首部长度无效
+ipv4.length	报文长度小于首部长度
+ipv6.extension	IPv6 扩展首部长度无效
+ipv6.fragment	校验传输层需要先重组分片
+ipv6.hop	逐跳选项必须是第一个扩展首部
+ipv6.length	IPv6 空包无效或使用了不支持的超长报文
+ipv6.version	IPv6 版本号应为 6
+jpeg.components	帧分量数量或长度不符
+jpeg.dnl	行数定义无效
+jpeg.dri	重启间隔字段长度无效
+jpeg.eoi	缺少 JPEG 图像结束标记
+jpeg.frame	JPEG 宽度或精度无效
+jpeg.height	帧高度为零且缺少行数定义
+jpeg.huffman	霍夫曼表无效
+jpeg.length	JPEG 段长度小于 2
+jpeg.magic	缺少 JPEG 图像起始标记
+jpeg.marker	意外的 JPEG 标记
+jpeg.order	扫描起始标记出现在帧头之前
+jpeg.prefix	缺少 JPEG 标记前缀
+jpeg.quantization	量化表无效
+jpeg.required	缺少帧或扫描数据
+jpeg.sampling	采样因子或量化表索引无效
+jpeg.scan	扫描分量数量或长度无效
+jpeg.table	JPEG 表段为空
+json.control	控制字符未转义
+json.escape	无效的 JSON 转义
+json.number	缺少数字
+json.surrogate	Unicode 代理项不匹配
+json.syntax	JSON 语法错误
+json.trailing	JSON 值后有多余内容
+json.utf8	UTF-8 序列不合法
+macho.align	切片对齐无效
+macho.arch_count	架构表为空或不完整
+macho.archive	归档成员保留为原始字节
+macho.cmdsize	加载命令长度或对齐无效
+macho.command_header	加载命令头不完整
+macho.command_size	加载命令长度不符合类型要求
+macho.command_total	加载命令总长度与 sizeofcmds 不符
+macho.commands	加载命令区长度或数量无效
+macho.cpu	切片与架构表的 CPU 信息不一致
+macho.data	加载命令关联的数据超出映像
+macho.entry	入口偏移超出映像
+macho.magic	Mach-O 文件签名无效
+macho.name	符号名缺少结束标志
+macho.name_index	符号名索引超出字符串表
+macho.overlap	多个架构的切片范围重叠
+macho.relocations	重定位表超出映像
+macho.section_data	节数据超出段在文件中的范围
+macho.sections	节数量与段命令长度不符
+macho.segment_data	段数据超出映像
+macho.segment_width	段命令与映像位宽不一致
+macho.slice	切片超出文件或覆盖架构表
+macho.string	命令中的字符串未终止
+macho.string_offset	字符串偏移超出加载命令
+macho.strtab	字符串表超出映像
+macho.symtab	符号表超出映像
+macho.thread	线程状态范围无效
+macho.tools	构建工具数量与命令长度不符
+mbtcp.ambiguous	请求和响应均符合报文结构，请指定方向
+mbtcp.count	读写数据字节数不符
+mbtcp.direction	帧方向无效
+mbtcp.exception	异常响应 PDU 长度无效
+mbtcp.function	Modbus 功能码无效
+mbtcp.length	单个 Modbus TCP 数据单元长度无效
+mbtcp.opaque	该功能码仅检查了 MBAP 首部
+mbtcp.protocol	Modbus 协议标识符应为零
+mbtcp.quantity	读写数量或地址范围无效
+mbtcp.reply	响应的事务、单元或数量与请求不符
+mbtcp.size	Modbus PDU 长度与功能不符
+mbtcp.value	单项写入值或长度无效
+net.option	选项长度无效或超出首部
+net.version	原始链路数据缺少 IPv4 或 IPv6 报文
+pcap.fcs	帧校验序列大于捕获数据长度
+pcap.length	捕获长度超过快照长度或原始长度
+pcap.magic	无法识别 pcap 签名
+pcap.snaplen	抓包快照长度为零
+pcap.time	时间戳小数部分超出范围
+pcap.version	需要 pcap 2.4 版本
+pcapng.endian	字节序标记无效
+pcapng.header	缺少 pcapng 节头
+pcapng.interface	报文引用了当前节内不存在的接口
+pcapng.length	块长度或对齐无效
+pcapng.options	选项结束标记无效
+pcapng.packet	块内报文长度无效
+pcapng.section	pcapng 节长度与块边界或输入不符
+pcapng.snaplen	捕获长度超过原始长度或接口快照长度
+pcapng.trailer	块首尾长度不一致
+pcapng.version	不支持此 pcapng 节版本
+pe.alignment	PE 文件或节对齐无效
+pe.certificate	证书表位置、长度或记录无效
+pe.directories	数据目录数组超出可选头
+pe.directory	数据目录超出映像
+pe.dos	缺少 DOS 签名
+pe.entry	入口地址缺少对应的文件数据
+pe.export	导出目录、地址表、序号表或名称表无效
+pe.headers	PE 头未包含节表或超出文件
+pe.image	缺少可执行映像标志
+pe.image_size	映像大小或对齐无效
+pe.import	DLL 名称相对虚拟地址无效
+pe.import_end	缺少导入描述符结束标记
+pe.lookup	导入查找表或名称的相对虚拟地址无效
+pe.offset	PE 头与 DOS 头重叠
+pe.optional	可选头过短
+pe.ordinal	导出序号超出函数表
+pe.section	节原始数据超出文件或与头部重叠
+pe.sections	PE 节表为空
+pe.signature	缺少 PE 签名
+pe.string	PE 名称无效或未终止
+pe.symbols	COFF 符号表或字符串表范围无效
+pe.thunks	导入查找表未终止
+pe.unmapped	数据目录无法映射到单一连续文件范围
+pe.virtual	节虚拟地址范围无效
+pe.width	需要 PE32 或 PE32+ 可选头
+png.crc	PNG 数据块 CRC-32 校验失败
+png.critical	未知的 PNG 关键数据块
+png.depth	位深与颜色类型不匹配
+png.dimensions	图像宽高无效
+png.end	IEND 数据块缺失或无效
+png.ihdr	IHDR 长度应为 13 字节
+png.length	数据块长度超过上限
+png.magic	文件签名错误
+png.method	压缩、滤波或隔行方式无效
+png.no_end	IEND 数据块缺失或无效
+png.order	PNG 数据块顺序错误
+png.palette	调色板缺失、长度或顺序错误
+png.text	文本关键字无效
+png.trailing	IEND 后有额外数据
+png.type	数据块类型无效
+riff.length	RIFF 容器后有多余数据
+riff.magic	RIFF 签名或类型标识不符
+riff.pad	RIFF 填充字节缺失或非零
+riff.size	RIFF 范围超出文件
+rtu.byte_count	数据字节计数不符
+rtu.crc	Modbus CRC-16 校验失败
+rtu.direction	请求或响应方向与功能 03 帧不符
+rtu.exception_size	异常帧应为 5 字节
+rtu.function	功能码无效
+rtu.length	RTU 帧长度无效
+rtu.opaque	当前功能码只能校验帧结构与 CRC
+rtu.quantity	寄存器数量或地址范围无效
+rtu.reply_count	响应与请求的寄存器数量不符
+rtu.reply_unit	响应单元地址与请求不符
+rtu.unit	保留的单元地址
+rtu.value	写入值或长度无效
+tar.checksum	TAR 头部校验和不符
+tar.end	TAR 末尾缺少两个空块
+tar.limit	已达到归档成员预览上限
+tar.octal	TAR 八进制字段无效
+tar.padding	TAR 结束标记后有非零数据或不完整的块
+tar.size	不支持负数或超长的二进制长度
+tcp.checksum	TCP 校验和不符
+tcp.no_pseudoheader	检查 TCP 校验和需要 IP 地址
+tcp.offset	TCP 数据偏移越界
+udp.checksum	UDP 伪首部校验和不符
+udp.extent	UDP 声明长度与外层载荷不符
+udp.length	UDP 声明长度超出载荷范围
+udp.no_pseudoheader	校验 UDP 需要 IP 地址
+udp.required	IPv6 下缺少 UDP 校验和
+uf2.digest	已保留区域校验值，尚未核验
+uf2.file	UF2 文件范围无效
+uf2.index	UF2 块编号超出声明范围
+uf2.limit	已达到 UF2 块预览上限
+uf2.magic	UF2 块签名无效
+uf2.name	缺少 UF2 文件名或结束标记
+uf2.payload	载荷与 UF2 块元数据重叠
+uf2.size	需要完整的 512 字节 UF2 块
+uf2.tag	扩展标签长度无效
+uimage.data_crc	U-Boot 数据 CRC 不符
+uimage.header_crc	U-Boot 头部 CRC 不符
+uimage.magic	U-Boot 旧版镜像签名无效
+uimage.table	组件大小表与载荷长度不符
+wasm.body	函数体过短
+wasm.count	条目数量超出节长度
+wasm.data	数据计数与数据节不符
+wasm.end	函数缺少结束指令
+wasm.extension	扩展类型保留为原始节数据
+wasm.functions	函数节与代码节数量不一致
+wasm.id	未知的核心节
+wasm.kind	外部类型无效
+wasm.leb	无符号 LEB128 超出 32 位
+wasm.limit	已达到节条目预览上限
+wasm.limits	最大值小于最小值
+wasm.magic	需要 WebAssembly 二进制签名
+wasm.order	节重复或顺序错误
+wasm.size	节大小与内容不符
+wasm.utf8	名称不是有效的 UTF-8
+wasm.version	需要第 1 版核心模块
+wav.align	PCM 采样位宽、块对齐或字节率不一致
+wav.channels	采样率、声道数或块对齐为零
+wav.extensible	缺少可扩展 WAVE 字段
+wav.extra	音频格式扩展被截断
+wav.fmt	WAVE 格式块无效或重复
+wav.frames	PCM 数据结尾不是完整的音频帧
+wav.order	音频数据出现在格式块之前
+wav.required	缺少格式块或音频数据
+webp.anim	动画头部无效
+webp.canvas	画布超出 WebP 像素上限
+webp.dimensions	位流尺寸与画布不符
+webp.duplicate	WebP 位流重复
+webp.extended	VP8X 必须是首块且包含十个字节
+webp.flags	设置了 VP8X 保留位
+webp.frame	缺少动画头、帧被截断或超出画布
+webp.image	WebP 图像数据缺失或冲突
+webp.vp8	VP8 关键帧头无效
+webp.vp8l	VP8L 签名或版本无效
+zip.central	中央目录条目无效或越界
+zip.count	中央目录含未解析字节
+zip.descriptor	数据描述符与中央目录不符
+zip.directory	中央目录超出归档范围
+zip.end	ZIP 结束记录缺失或注释长度无效
+zip.extent	中央目录长度或签名长度无效
+zip.limit	已达到条目预览上限
+zip.local	本地头签名、标志或压缩方法不符
+zip.multidisk	仅支持单卷 ZIP
+zip.name	本地头与中央目录中的文件名不符
+zip.sizes	本地头与中央目录中的校验值或大小不符
+zip.stored	未压缩成员的大小或 CRC-32 不符
+zip.zip64	ZIP64 结束记录无效

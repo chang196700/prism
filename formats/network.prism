@@ -1,0 +1,60 @@
+# Shared option framing and segment layout. The caller supplies the
+# enclosing field, source range and optional pseudo-header checksum seed.
+rule options {
+  let at = off + 20
+  let end = off + header_length
+  field owner.options = array(at,end - at)
+  let i = 0
+  let more = true
+  while at < end && more by at {
+    let k = byte(at)
+    if oneof(k,131,137) {
+      set source_route = true
+    }
+    assert net.option(options,at) "missing option length" : k <= 1 || at + 1 < end
+    let n = k <= 1 ? 1 : byte(at + 1)
+    assert net.option(options,at) "option exceeds header" : (k <= 1 || n >= 2) && n <= end - at
+    field options[i] = object(at,n) as entry
+    field entry.kind = unsigned(at,1) as _
+    if n > 1 {
+      field entry.length = unsigned(at + 1,1) as _
+      field entry.data = bytes(at + 2,n - 2) as _
+    }
+    set at = at + n
+    set i = i + 1
+    set more = k != 0
+  }
+}
+
+rule segment {
+  bounds(off,20,off + length)
+  field owner.src_port = uint(off,2,0) as _
+  field owner.dst_port = uint(off + 2,2,0) as _
+  field owner.seq = uint(off + 4,4,0) as _
+  field owner.ack = uint(off + 8,4,0) as _
+  field owner.data_offset = bits(off + 12,0,4)
+  field owner.flags = unsigned(off + 13,1) as _
+  let flag_id = last
+  field flag_id.cwr = bits(off + 13,0,1) as _
+  field flag_id.ece = bits(off + 13,1,1) as _
+  field flag_id.urg = bits(off + 13,2,1) as _
+  field flag_id.ack = bits(off + 13,3,1) as _
+  field flag_id.psh = bits(off + 13,4,1) as _
+  field flag_id.rst = bits(off + 13,5,1) as _
+  field flag_id.syn = bits(off + 13,6,1) as _
+  field flag_id.fin = bits(off + 13,7,1) as _
+  field owner.window = uint(off + 14,2,0) as _
+  field owner.checksum = uint(off + 16,2,0) as _
+  field owner.urgent_pointer = uint(off + 18,2,0) as _
+  set header_length = data_offset * 4
+  assert tcp.offset(owner,off + 12) "TCP data offset outside segment" : between(header_length,20,length)
+  if header_length > 20 {
+    call options
+  }
+  field owner.payload = bytes(off + header_length,length - header_length) as _
+  if has_ip {
+    check tcp.checksum(owner,off + 16) "TCP pseudo-header checksum mismatch" : sum16(off,length,seed) == 65535
+  } else {
+    warn tcp.no_pseudoheader(owner,off + 16) "TCP checksum needs IP addresses" : true
+  }
+}

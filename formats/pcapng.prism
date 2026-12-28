@@ -1,0 +1,166 @@
+# Each section selects its byte order independently. Interface IDs are
+# section-local. Retain the last interface and look up older IDs on demand.
+layout pcapng {
+  import link_layer
+  import address_resolution
+  import internet
+  import network
+  import datagrams
+  import dns_message
+  import control
+  probe high "pcapng section header and byte-order magic" if available >= 12 && be(0,4) == 0x0a0d0d0a && oneof(be(8,4),0x1a2b3c4d,0x4d3c2b1a)
+  param decode_dns = 1
+  param decode_packets = 1
+  param block_limit = 512
+  assert pcapng.header(root,0) "missing pcapng section header" : be(0,4) == 0x0a0d0d0a
+  field root.blocks = array(0,size)
+  let cp = 0
+  let ci = 0
+  let le = 0
+  let part = 0
+  let part_end = 0
+  let iface_count = 0
+  let cached_id = 0
+  let iface = 0
+  let pkt_count = 0
+  while cp < size && ci < block_limit by cp {
+    bounds(cp,12)
+    if be(cp,4) == 0x0a0d0d0a {
+      assert pcapng.section(blocks,cp) "section length does not end at next section" : part_end == 0 || cp == part_end
+      assert pcapng.endian(blocks,cp + 8) "invalid byte-order magic" : oneof(be(cp + 8,4),0x1a2b3c4d,0x4d3c2b1a)
+      set le = be(cp + 8,4) == 0x4d3c2b1a
+    }
+    let blen = read(cp + 4,4,le)
+    assert pcapng.length(blocks,cp + 4) "invalid block size or alignment" : blen >= 12 && blen % 4 == 0 && blen <= size - cp
+    let tail = cp + blen - 4
+    field blocks[ci] = object(cp,blen) as stack
+    field stack.type = uint(cp,4,le) as bt
+    field stack.total_length = uint(cp + 4,4,le) as _
+    field stack.trailing_length = uint(tail,4,le) as _
+    check pcapng.trailer(stack,tail) "block length copies differ" : read(tail,4,le) == blen
+    let options_at = tail
+    if bt == 0x0a0d0d0a {
+      bounds(cp,24,tail)
+      field stack.kind = text(cp,4,"section_header") as _
+      field stack.byte_order_magic = uint(cp + 8,4,le) as _
+      field stack.little_endian = bool(cp + 8,4,le) as _
+      field stack.major = uint(cp + 12,2,le) as _
+      field stack.minor = uint(cp + 14,2,le) as _
+      field stack.section_length = int(cp + 16,8,le) as announced
+      check pcapng.version(stack,cp + 12) "unsupported pcapng section version" : read(cp + 12,2,le) == 1
+      set iface_count = 0
+      set part = cp + blen
+      assert pcapng.section(stack,cp + 16) "section length exceeds input" : announced == 0xffffffffffffffff || announced <= size - part
+      set part_end = announced == 0xffffffffffffffff ? 0 : part + announced
+      set options_at = cp + 24
+    } else if bt == 1 {
+      bounds(cp,16,tail)
+      field stack.kind = text(cp,4,"interface_description") as _
+      field stack.interface_id = number(cp,0,iface_count) as _
+      field stack.linktype = uint(cp + 8,2,le) as _
+      field stack.reserved = uint(cp + 10,2,le) as _
+      field stack.snaplen = uint(cp + 12,4,le) as _
+      set cached_id = iface_count
+      set iface = cp
+      set iface_count = iface_count + 1
+      set options_at = cp + 16
+    } else if oneof(bt,2,3,6) {
+      let idb = 0
+      if bt == 3 {
+        bounds(cp,12,tail)
+        field stack.kind = text(cp,4,"simple_packet") as _
+        field stack.interface_id = number(cp,0,0) as _
+      } else {
+        bounds(cp,28,tail)
+        if bt == 6 {
+          field stack.kind = text(cp,4,"enhanced_packet") as _
+          field stack.interface_id = uint(cp + 8,4,le) as idb
+        } else {
+          field stack.kind = text(cp,4,"packet") as _
+          field stack.interface_id = uint(cp + 8,2,le) as idb
+          field stack.drops = uint(cp + 10,2,le) as _
+        }
+        field stack.timestamp_high = uint(cp + 12,4,le) as _
+        field stack.timestamp_low = uint(cp + 16,4,le) as _
+        field stack.timestamp = number(cp + 12,8,(read(cp + 12,4,le) << 32) | read(cp + 16,4,le)) as _
+      }
+      assert pcapng.interface(stack,cp + 8) "packet references an unknown interface" : idb < iface_count
+      if cached_id != idb {
+        call lookup_interface
+      }
+      let media = read(iface + 8,2,le)
+      let snap = read(iface + 12,4,le)
+      field stack.linktype = uint(iface + 8,2,le) as _
+      let base = cp + (bt == 3 ? 12 : 28)
+      field stack.original_length = uint(base - 4,4,le) as wire
+      if bt == 3 {
+        field stack.captured_length = number(base - 4,4,snap == 0 ? wire : min(wire,snap)) as cap
+      } else {
+        field stack.captured_length = uint(base - 8,4,le) as cap
+      }
+      check pcapng.snaplen(stack,base - 4) "captured length exceeds original or interface snaplen" : cap <= wire && (snap == 0 || cap <= snap)
+      let stop = base + cap
+      set options_at = (stop + 3) & ~3
+      assert pcapng.packet(stack,base) "invalid packet size in block" : options_at <= tail && (bt != 3 || options_at == tail)
+      field stack.data = bytes(base,cap) as _
+      if cap < wire {
+        info capture.partial(stack,base) "capture was truncated by recorder" : true
+      } else if decode_packets && cap > 0 {
+        attempt link_packet
+      }
+      set pkt_count = pkt_count + 1
+    } else {
+      field stack.body = bytes(cp + 8,blen - 12) as _
+    }
+    if options_at < tail {
+      call block_options
+    }
+    set cp = cp + blen
+    set ci = ci + 1
+    assert pcapng.section(stack,cp) "block extends beyond section" : part_end == 0 || cp <= part_end
+  }
+  field root.packet_count = number(0,cp,pkt_count) as _
+  if cp < size {
+    field root.unparsed = bytes(cp,size - cp) as _
+    info capture.limit(blocks,cp) "record preview limit reached" : true
+  }
+}
+
+rule lookup_interface {
+  let scan_at = part
+  let found_id = 0
+  while scan_at < cp && found_id <= idb by scan_at {
+    if read(scan_at,4,le) == 1 {
+      set iface = scan_at
+      set cached_id = found_id
+      set found_id = found_id + 1
+    }
+    set scan_at = scan_at + read(scan_at + 4,4,le)
+  }
+  assert pcapng.interface(stack,cp) "interface not found in current section" : cached_id == idb
+}
+
+rule block_options {
+  field stack.options = array(options_at,tail - options_at) as opts
+  let oi = 0
+  while options_at < tail by options_at {
+    bounds(options_at,4,tail)
+    let opt_len = read(options_at + 2,2,le)
+    let span = (opt_len + 7) & ~3
+    bounds(options_at,span,tail)
+    field opts[oi] = object(options_at,span) as opt
+    field opt.code = uint(options_at,2,le) as code
+    field opt.length = uint(options_at + 2,2,le) as _
+    if code == 0 {
+      check pcapng.options(opt,options_at) "invalid end of options" : opt_len == 0 && options_at + 4 == tail
+    } else if code == 1 || (bt == 1 && oneof(code,2,3)) || (bt == 0x0a0d0d0a && oneof(code,2,3,4)) {
+      field opt.value = preview(options_at + 4,opt_len) as _
+    } else if bt == 1 && code == 9 && opt_len == 1 {
+      field opt.tsresol = uint(options_at + 4,1,le) as _
+    } else {
+      field opt.value = bytes(options_at + 4,opt_len) as _
+    }
+    set oi = oi + 1
+    set options_at = options_at + span
+  }
+}

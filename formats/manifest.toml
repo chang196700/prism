@@ -1,0 +1,267 @@
+version = 1
+
+# Authoritative distribution catalog. Optional C v1 numbers 1..31 (7 reserved)
+# correspond to bits in prism_v1_formats. A group selects a Cargo feature.
+# Ungrouped entries are included in the full catalog.
+[[format]]
+id = "elf"
+number = 1
+version = "1.0"
+group = "elf"
+description = "elf.prism"
+ksy = "executable/elf.ksy"
+sample = "header64le.elf"
+
+[[format]]
+id = "png"
+number = 2
+version = "1.1"
+group = "png"
+description = "png.prism"
+ksy = "image/png.ksy"
+sample = "split.png"
+
+[[format]]
+id = "ipv4"
+aliases = ["ipv4-tcp"]
+number = 3
+version = "1.2"
+group = "ipv4"
+description = "ipv4.prism"
+ksy = "network/ipv4_packet.ksy"
+sample = "ipv4-tcp.bin"
+
+[[format]]
+id = "tcp"
+number = 4
+version = "1.1"
+group = "tcp"
+description = "tcp.prism"
+ksy = "network/tcp_segment.ksy"
+sample = "segment.tcp"
+
+[[format]]
+id = "modbus-rtu"
+aliases = ["modbus"]
+number = 5
+version = "1.1"
+group = "modbus"
+description = "modbus-rtu.prism"
+sample = "request.rtu"
+
+[[format]]
+id = "json"
+number = 6
+version = "1.1"
+group = "json"
+description = "json.prism"
+sample = "log.json"
+
+[[format]]
+id = "mach-o"
+aliases = ["macho", "mach"]
+number = 8
+version = "1.0"
+group = "macho"
+description = "mach-o.prism"
+sample = "arm64.macho"
+
+[[format]]
+id = "pe"
+aliases = ["pe32", "pe64", "exe", "dll"]
+number = 9
+version = "1.0"
+group = "pe"
+description = "pe.prism"
+sample = "header32.pe"
+
+[[format]]
+id = "wasm"
+aliases = ["webassembly"]
+number = 10
+version = "1.0"
+group = "wasm"
+description = "wasm.prism"
+sample = "module.wasm"
+
+[[format]]
+id = "zip"
+number = 11
+version = "1.0"
+group = "zip"
+description = "zip.prism"
+sample = "demo.zip"
+
+[[format]]
+id = "gzip"
+aliases = ["gz"]
+number = 12
+version = "1.0"
+group = "gzip"
+description = "gzip.prism"
+sample = "hello.gz"
+
+[[format]]
+id = "tar"
+aliases = ["ustar"]
+number = 13
+version = "1.0"
+group = "tar"
+description = "tar.prism"
+sample = "demo.tar"
+
+[[format]]
+id = "jpeg"
+aliases = ["jpg"]
+number = 14
+version = "1.0"
+group = "jpeg"
+description = "jpeg.prism"
+sample = "pixel.jpg"
+
+[[format]]
+id = "bmp"
+aliases = ["bitmap"]
+number = 15
+version = "1.0"
+group = "bmp"
+description = "bmp.prism"
+sample = "pixel.bmp"
+
+[[format]]
+id = "gif"
+number = 16
+version = "1.0"
+group = "gif"
+description = "gif.prism"
+sample = "pixel.gif"
+
+[[format]]
+id = "wav"
+aliases = ["wave"]
+number = 17
+version = "1.0"
+group = "wav"
+description = "wav.prism"
+sample = "tone.wav"
+
+[[format]]
+id = "webp"
+number = 18
+version = "1.0"
+group = "webp"
+description = "webp.prism"
+sample = "pixel.webp"
+
+[[format]]
+id = "ethernet"
+aliases = ["eth", "ethernet-ii"]
+number = 19
+version = "1.0"
+group = "ethernet"
+description = "ethernet.prism"
+sample = "vlan-dns.eth"
+
+[[format]]
+id = "arp"
+number = 20
+version = "1.0"
+group = "arp"
+description = "arp.prism"
+sample = "request.arp"
+
+[[format]]
+id = "ipv6"
+aliases = ["ip6"]
+number = 21
+version = "1.0"
+group = "ipv6"
+description = "ipv6.prism"
+sample = "ipv6-udp.bin"
+
+[[format]]
+id = "udp"
+number = 22
+version = "1.0"
+group = "udp"
+description = "udp.prism"
+sample = "segment.udp"
+
+[[format]]
+id = "icmp"
+aliases = ["icmpv4"]
+number = 23
+version = "1.0"
+group = "icmp"
+description = "icmp.prism"
+sample = "echo.icmp"
+
+[[format]]
+id = "icmpv6"
+aliases = ["icmp6"]
+number = 24
+version = "1.0"
+group = "icmpv6"
+description = "icmpv6.prism"
+sample = "echo.icmp6"
+
+[[format]]
+id = "dns"
+number = 25
+version = "1.0"
+group = "dns"
+description = "dns.prism"
+sample = "answer.dns"
+
+[[format]]
+id = "pcap"
+aliases = ["libpcap"]
+number = 26
+version = "1.0"
+group = "pcap"
+description = "pcap.prism"
+sample = "dns.pcap"
+
+[[format]]
+id = "pcapng"
+aliases = ["pcap-ng"]
+number = 27
+version = "1.0"
+group = "pcapng"
+description = "pcapng.prism"
+sample = "dns.pcapng"
+
+[[format]]
+id = "modbus-tcp"
+aliases = ["mbtcp", "modbus_tcp"]
+number = 28
+version = "1.0"
+group = "modbus-tcp"
+description = "modbus-tcp.prism"
+sample = "request.mbap"
+
+[[format]]
+id = "uf2"
+number = 29
+version = "1.0"
+group = "uf2"
+description = "uf2.prism"
+sample = "firmware.uf2"
+
+[[format]]
+id = "dtb"
+aliases = ["fdt"]
+number = 30
+version = "1.0"
+group = "dtb"
+description = "dtb.prism"
+sample = "device.dtb"
+
+[[format]]
+id = "uimage"
+aliases = ["u-boot", "uboot"]
+number = 31
+version = "1.0"
+group = "uimage"
+description = "uimage.prism"
+sample = "firmware.uimg"

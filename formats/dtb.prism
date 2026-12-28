@@ -1,0 +1,162 @@
+layout dtb {
+  probe high "Flattened device tree magic" if available >= 4 && be(0,4) == 0xd00dfeed
+  bounds(0,36)
+  let v = be(20,4)
+  let h = v >= 17 ? 40 : 36
+  field root.header = object(0,h)
+  field header.magic = uint(0,4,0)
+  assert dtb.magic(header,0) "invalid FDT signature" : magic == 0xd00dfeed
+  field header.total_size = uint(4,4,0) as total
+  field header.structure_offset = uint(8,4,0) as tree
+  field header.strings_offset = uint(12,4,0) as names
+  field header.reserve_offset = uint(16,4,0) as reserve
+  field header.version = uint(20,4,0) as _
+  field header.last_compatible_version = uint(24,4,0) as compat
+  field header.boot_cpu_id = uint(28,4,0) as _
+  field header.strings_size = uint(32,4,0) as len
+  assert dtb.version(header,20) "unsupported FDT version" : v >= 16 && compat <= min(17,v)
+  assert dtb.size(header,4) "invalid FDT total size" : between(total,h,size)
+  bounds(names,len,total)
+  assert dtb.offset(header,8) "invalid FDT block offsets or alignment" : min(min(tree,names),reserve) >= h && tree % 4 == 0 && reserve % 8 == 0 && tree < total
+  let end = names
+  if v >= 17 {
+    field header.structure_size = uint(36,4,0) as n
+    bounds(tree,n,total)
+    set end = tree + n
+  }
+  assert dtb.overlap(header,8) "invalid or overlapping structure and strings blocks" : end > tree && (end <= names || names + len <= tree)
+  field root.strings = bytes(names,len) as strings
+  field root.reservations = array(reserve,0) as reservations
+  let p = reserve
+  let i = 0
+  let done = false
+  while !done by p {
+    bounds(p,16,total)
+    assert dtb.reserve(reservations,p) "memory reservation overlaps another block" : (p + 16 <= tree || p >= end) && (p + 16 <= names || p >= names + len)
+    if be(p,8) == 0 && be(p + 8,8) == 0 {
+      set done = true
+    } else {
+      field reservations[i] = object(p,16) as r
+      field r.address = uint(p,8,0) as _
+      field r.size = uint(p + 8,8,0) as _
+      set i = i + 1
+    }
+    set p = p + 16
+  }
+  finish(reservations,reserve,p - reserve)
+  set p = tree
+  let depth = 0
+  let count = 0
+  let properties = 0
+  call skip_nop
+  field root.tree = object(p,0) as node
+  call node
+  call skip_nop
+  bounds(p,4,end)
+  assert dtb.end(node,p) "missing FDT_END token" : be(p,4) == 9
+  field root.end = uint(p,4,0) as _
+  check dtb.length(header,p + 4) "unexpected data after FDT_END" : v < 17 || p + 4 == end
+  field root.node_count = number(tree,end - tree,count) as _
+  field root.property_count = number(tree,end - tree,properties) as _
+  if total < size {
+    field root.trailing = bytes(total,size - total) as _
+  }
+}
+
+rule skip_nop {
+  while p + 4 <= end && be(p,4) == 4 by p {
+    set p = p + 4
+  }
+}
+
+rule node {
+  enter "device tree nesting limit reached"
+  let start = p
+  bounds(p,4,end)
+  assert dtb.begin(node,p) "expected FDT_BEGIN_NODE" : be(p,4) == 1
+  field node.begin = uint(p,4,0) as _
+  set p = p + 4
+  let name_len = scan(p,end - p,0)
+  assert dtb.node(node,p) "invalid or unterminated node name" : p + name_len < end && (depth == 0 ? name_len == 0 : name_len > 0)
+  field node.name = preview(p,name_len) as _
+  set p = (p + name_len + 4) & ~3
+  set count = count + 1
+  set depth = depth + 1
+  call skip_nop
+  let first = p
+  let j = 0
+  field node.properties = array(p,0) as props
+  while p + 4 <= end && be(p,4) == 3 by p {
+    call property
+    set j = j + 1
+    set properties = properties + 1
+    call skip_nop
+  }
+  finish(props,first,p - first)
+  set first = p
+  set j = 0
+  field node.children = array(p,0) as children
+  while p + 4 <= end && be(p,4) == 1 by p {
+    field children[j] = object(p,0) as _
+    call child save node,start,first,j,children
+    set j = j + 1
+    call skip_nop
+  }
+  finish(children,first,p - first)
+  bounds(p,4,end)
+  assert dtb.close(node,p) "expected FDT_END_NODE after properties and children" : be(p,4) == 2
+  field node.end = uint(p,4,0) as _
+  set p = p + 4
+  finish(node,start,p - start)
+  set depth = depth - 1
+  leave
+}
+
+rule child {
+  set node = last
+  call node
+}
+
+rule property {
+  bounds(p,12,end)
+  let width = be(p + 4,4)
+  let d = p + 12
+  let padded = (width + 3) & ~3
+  bounds(d,padded,end)
+  field props[j] = object(p,12 + padded) as prop
+  field prop.length = uint(p + 4,4,0) as _
+  field prop.name_offset = uint(p + 8,4,0) as off
+  assert dtb.ref(prop,p + 8) "property name outside strings block" : off < len
+  let text_len = scan(names + off,len - off,0)
+  assert dtb.name(prop,p + 8) "empty or unterminated property name" : text_len > 0 && text_len < len - off
+  field prop.name = preview(names + off,text_len) as _
+  link(last,strings,"stored_in")
+  field prop.data = bytes(d,width) as _
+  if width == 4 {
+    field prop.cell = uint(d,4,0) as _
+  }
+  if width > 1 && byte(d + width - 1) == 0 && between(byte(d),32,126) {
+    let t = d
+    let printable = true
+    while printable && t < d + width by t {
+      set printable = byte(t) == 0 || between(byte(t),32,126)
+      set t = t + 1
+    }
+    if printable {
+      let first_len = scan(d,width,0)
+      field prop.text = preview(d,first_len) as _
+      if first_len + 1 < width {
+        field prop.strings = array(d,width) as list
+        set t = d
+        let k = 0
+        while t < d + width by t {
+          let l = scan(t,d + width - t,0)
+          field list[k] = preview(t,l) as _
+          set k = k + 1
+          set t = t + l + 1
+        }
+      }
+    }
+  }
+  set p = d + padded
+}

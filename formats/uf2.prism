@@ -1,0 +1,79 @@
+layout uf2 {
+  probe high "UF2 block signature" if available >= 8 && be(0,8) == 0x5546320a57515d9e
+  param block_limit = 2048
+  assert uf2.size(root,0) "expected complete 512-byte UF2 blocks" : size > 0 && size % 512 == 0
+  let count = size / 512
+  field root.block_count = number(0,size,count) as _
+  field root.blocks = array(0,size)
+  let i = 0
+  while i < min(count,block_limit) by i {
+    let p = i * 512
+    field blocks[i] = object(p,512) as blk
+    field blk.magic0 = uint(p,4,1) as m0
+    field blk.magic1 = uint(p + 4,4,1) as m1
+    field blk.magic_end = uint(p + 508,4,1) as tail
+    assert uf2.magic(blk,p) "invalid UF2 magic words" : m0 == 0x0a324655 && m1 == 0x9e5d5157 && tail == 0x0ab16f30
+    field blk.flags = uint(p + 8,4,1) as flags
+    field blk.no_flash = bool(p + 8,4,flags & 1) as _
+    field blk.file_container = bool(p + 8,4,flags & 0x1000) as file
+    field blk.family_present = bool(p + 8,4,flags & 0x2000) as family
+    field blk.has_md5 = bool(p + 8,4,flags & 0x4000) as md5
+    field blk.has_tags = bool(p + 8,4,flags & 0x8000) as tags
+    field blk.target_address = uint(p + 12,4,1) as address
+    field blk.payload_size = uint(p + 16,4,1) as n
+    field blk.block_number = uint(p + 20,4,1) as seq
+    field blk.num_blocks = uint(p + 24,4,1) as total
+    check uf2.index(blk,p + 20) "UF2 block number outside declared range" : total == 0 || seq < total
+    if family {
+      field blk.family_id = uint(p + 28,4,1) as _
+    } else {
+      field blk.file_size = uint(p + 28,4,1) as file_size
+    }
+    let end = p + (md5 ? 484 : 508)
+    let d = p + 32
+    assert uf2.payload(blk,p + 16) "payload crosses UF2 block metadata" : d + n <= end
+    field blk.payload = bytes(d,n) as _
+    if file {
+      check uf2.file(blk,p + 12) "invalid UF2 file range" : !family && address + n <= file_size
+      let len = scan(d + n,end - d - n,0)
+      check uf2.name(blk,d + n) "missing UF2 file name or terminator" : len > 0 && d + n + len < end
+      field blk.name = preview(d + n,len) as _
+    } else if tags {
+      call tags
+    }
+    if md5 {
+      field blk.region = object(end,24) as region
+      field region.start = uint(end,4,1) as _
+      field region.length = uint(end + 4,4,1) as _
+      field region.digest = hexstr(end + 8,16,0) as _
+      info uf2.digest(region,end) "region checksum retained without verification" : true
+    }
+    set i = i + 1
+  }
+  if i < count {
+    field root.unparsed = bytes(i * 512,size - i * 512) as _
+    info uf2.limit(blocks,i * 512) "UF2 block preview limit reached" : true
+  }
+}
+
+rule tags {
+  let q = (d + n + 3) & ~3
+  let j = 0
+  field blk.tags = array(q,end - q) as list
+  while q < end && read(q,4,1) != 0 by q {
+    let length = byte(q)
+    assert uf2.tag(blk,q) "invalid extension tag size" : length >= 4 && q + length <= end
+    field list[j] = object(q,length) as item
+    field item.length = uint(q,1,0) as _
+    field item.type = uint(q + 1,3,1) as kind
+    if oneof(kind,0x9fc7bc,0x650d9d) {
+      field item.value = preview(q + 4,length - 4) as _
+    } else if oneof(kind,0x0be9f7,0xc8a729) && length == 8 {
+      field item.value = uint(q + 4,4,1) as _
+    } else {
+      field item.value = bytes(q + 4,length - 4) as _
+    }
+    set q = q + ((length + 3) & ~3)
+    set j = j + 1
+  }
+}

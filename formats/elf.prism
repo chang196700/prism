@@ -1,0 +1,138 @@
+# selection 0 = full, 1 = header, 2 = program row, 3 = section row.
+# Extended counts are stored in the null section header.
+layout elf {
+  probe high "ELF magic" if available >= 4 && be(0,4) == 0x7f454c46
+  param selection = 0
+  param index = 0
+
+  assert elf.magic(root,0) "incorrect ELF magic" : be(0,4) == 0x7f454c46
+  field root.header = object(0,0)
+  field header.magic = bytes(0,4)
+  field header.class = uint(4,1,0)
+  assert elf.class(header,4) "unknown ELF class" : oneof(class,1,2)
+  let wide = class == 2
+  let w = wide ? 8 : 4
+  field header.data = uint(5,1,0)
+  assert elf.endian(header,5) "unknown ELF byte order" : oneof(data,1,2)
+  let little = data == 1
+  field header.ident_version = uint(6,1,little)
+  field header.os_abi = uint(7,1,little)
+  field header.abi_version = uint(8,1,little)
+  field header.padding = bytes(9,7)
+  field header.type = uint(16,2,little)
+  field header.machine = uint(18,2,little)
+  field header.version = uint(20,4,little)
+  check elf.version(header,6) "unsupported ELF version" : ident_version == 1 && version == 1
+  field header.entry = uint(24,w,little)
+  field header.phoff = uint(24 + w,w,little)
+  field header.shoff = uint(24 + 2 * w,w,little)
+  let end = 40 + 3 * w
+  field header.flags = uint(end - 16,4,little)
+  field header.ehsize = uint(end - 12,2,little)
+  field header.phentsize = uint(end - 10,2,little)
+  field header.phnum = uint(end - 8,2,little)
+  field header.shentsize = uint(end - 6,2,little)
+  field header.shnum = uint(end - 4,2,little)
+  field header.shstrndx = uint(end - 2,2,little)
+  check elf.ehsize(header,end - 12) "unexpected ELF header size" : ehsize == end
+  finish(header,0,end)
+
+  let smin = wide ? 64 : 40
+  let pmin = wide ? 56 : 32
+  if (shnum == 0 && shoff != 0) || phnum == 65535 || shstrndx == 65535 {
+    assert elf.table(header,end - 6) "missing table or short entry" : shoff != 0 && shentsize >= smin
+    bounds(shoff,shentsize)
+    if shnum == 0 {
+      set shnum = read(shoff + 8 + 3 * w,w,little)
+      assert elf.shnum(header,shoff) "empty extended section count" : shnum != 0
+    }
+    if shstrndx == 65535 {
+      set shstrndx = read(shoff + 8 + 4 * w,4,little)
+    }
+    if phnum == 65535 {
+      set phnum = read(shoff + 12 + 4 * w,4,little)
+    }
+  }
+  if phnum != 0 {
+    assert elf.table(header,end - 10) "missing table or short entry" : phoff != 0 && phentsize >= pmin
+    bounds(phoff,phentsize * phnum)
+  }
+  if shnum != 0 {
+    assert elf.table(header,end - 6) "missing table or short entry" : shoff != 0 && shentsize >= smin
+    bounds(shoff,shentsize * shnum)
+  }
+  assert elf.shstrndx(header,end - 2) "string table index out of range" : shstrndx == 0 || shstrndx < shnum
+  assert elf.index(header,0) "table index out of range" : selection < 2 || (selection == 2 && index < phnum) || (selection == 3 && index < shnum)
+  info elf.selection(header,0) "only selected rows checked" : selection != 0 && (phnum > (selection == 2) || shnum > (selection == 3))
+  if shstrndx != 0 && oneof(selection,0,3) {
+    let table = shoff + shstrndx * shentsize
+    let strings = read(table + 8 + 2 * w,w,little)
+    let length = read(table + 8 + 3 * w,w,little)
+    bounds(strings,length)
+  }
+
+  let i = selection == 0 ? 0 : index
+  if oneof(selection,0,2) {
+    field root.program_headers = array(phnum == 0 ? 0 : phoff,phnum * phentsize)
+    let pend = selection == 0 ? phnum : index + 1
+    while i < pend by i {
+      let p = phoff + i * phentsize
+      field program_headers[i] = object(p,phentsize) as program
+      field program.type = uint(p,4,little)
+      if wide {
+        field program.flags = uint(p + 4,4,little)
+      }
+      field program.offset = uint(p + w,w,little)
+      field program.vaddr = uint(p + 2 * w,w,little)
+      field program.paddr = uint(p + 3 * w,w,little)
+      field program.filesz = uint(p + 4 * w,w,little)
+      field program.memsz = uint(p + 5 * w,w,little)
+      if !wide {
+        field program.flags = uint(p + 24,4,little)
+      }
+      field program.align = uint(p + pmin - w,w,little)
+      if type != 0 && filesz != 0 {
+        field program.data = bytes(offset,filesz)
+      }
+      if type == 1 {
+        check elf.load_size(program,p) "file size exceeds memory size" : filesz <= memsz
+      }
+      set i = i + 1
+    }
+  }
+  if oneof(selection,0,3) {
+    field root.section_headers = array(shnum == 0 ? 0 : shoff,shnum * shentsize)
+    set i = selection == 0 ? 0 : index
+    let send = selection == 0 ? shnum : index + 1
+    while i < send by i {
+      let s = shoff + i * shentsize
+      field section_headers[i] = object(s,shentsize) as section
+      field section.name_offset = uint(s,4,little)
+      field section.type = uint(s + 4,4,little)
+      field section.flags = uint(s + 8,w,little)
+      field section.addr = uint(s + 8 + w,w,little)
+      field section.offset = uint(s + 8 + 2 * w,w,little)
+      field section.size = uint(s + 8 + 3 * w,w,little) as len
+      field section.link = uint(s + 8 + 4 * w,4,little)
+      field section.info = uint(s + 12 + 4 * w,4,little)
+      field section.addralign = uint(s + 16 + 4 * w,w,little)
+      field section.entsize = uint(s + 16 + 5 * w,w,little)
+      if shstrndx != 0 {
+        if name_offset >= length {
+          check elf.name(section,strings) "name offset outside string table" : false
+        } else {
+          let at = strings + name_offset
+          let n = scan(at,length - name_offset,0)
+          check elf.string(section,at) "unterminated section name" : n < length - name_offset
+          field section.name = preview(at,n)
+          link(last,section,"name_of")
+        }
+      }
+      # SHT_NULL and SHT_NOBITS have no physical payload.
+      if type != 0 && type != 8 && len != 0 {
+        field section.data = bytes(offset,len)
+      }
+      set i = i + 1
+    }
+  }
+}
