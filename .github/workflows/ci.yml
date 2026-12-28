@@ -76,6 +76,7 @@ jobs:
       - run: rustfmt --edition 2024 --check fuzz/fuzz_targets/*.rs
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
       - run: cargo clippy --locked -p prism --all-targets --no-default-features -- -D warnings
+      - run: python3 tools/test_release.py
       - run: python3 tools/dependencies.py --check --notices target/THIRD_PARTY.txt
       - run: cd formats/ksy && sha256sum -c SHA256SUMS
       - run: cargo doc --locked --workspace --all-features --no-deps

@@ -8,6 +8,8 @@ Prism 0.4 支持在 Linux、macOS、Windows 上检查普通文件和内存数据
 
 ## 快速使用
 
+[下载最新版本](https://github.com/chang196700/prism/releases/latest) · [校验下载文件](docs/releases.md) · [GitHub Actions](https://github.com/chang196700/prism/actions/workflows/release.yml)
+
 解压二进制包后可直接运行 `./prism` 或 `.\prism.exe`。从源码构建需要 Rust 1.88 或更高版本。
 
 ```sh

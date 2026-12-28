@@ -16,6 +16,9 @@ permissions:
 
 jobs:
   plan:
+    permissions:
+      contents: read
+      statuses: read
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -90,7 +93,8 @@ jobs:
               build aarch64-apple-darwin
               build x86_64-apple-darwin
               lipo -create target/{aarch64,x86_64}-apple-darwin/release/prism -output target/bin/prism
-              lipo -verify_arch arm64 x86_64 target/bin/prism
+              architectures=$(lipo -archs target/bin/prism)
+              [[ " $architectures " == *" arm64 "* && " $architectures " == *" x86_64 "* ]]
               codesign --force --sign - target/bin/prism
               codesign --verify --strict --all-architectures target/bin/prism
               python3 tools/check_macho.py target/bin/prism

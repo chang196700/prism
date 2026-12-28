@@ -57,12 +57,16 @@ def preflight(repo):
     print(f"Verified {repo} {TAG} at {sha}. Push the tag from this commit.")
 
 
-def check_policy(repo, sha):
+def check_policy(repo, sha, rehearsal=False):
     enabled = policy(repo)
     if enabled is None:
         # GITHUB_TOKEN has no Administration permission. Never put an admin PAT in CI.
-        states = api(repo, f"commits/{sha}/status?per_page=100")["statuses"]
+        # The combined status endpoint omits the creator. List newest-first records.
+        states = api(repo, f"commits/{sha}/statuses?per_page=100")
         latest = next((s for s in states if s["context"] == CONTEXT), None)
+        if rehearsal and latest is None:
+            print("No admin preflight for this rehearsal. A tag push will require one.")
+            return
         require(latest and latest["state"] == "success", "Run the administrator preflight first.")
         creator = latest["creator"]["login"]
         require(api(repo, f"collaborators/{creator}/permission")["permission"] == "admin",
@@ -172,9 +176,7 @@ def main():
                 check_tag(repo, sha)
                 require(api(repo, f"compare/{sha}...main")["merge_base_commit"]["sha"] == sha,
                         "The tagged commit is not on main.")
-            result = policy(repo)
-            require(result is not False, "Immutable releases disabled.")
-            print("Requires administrator preflight." if result is None else "Immutable releases enabled.")
+            check_policy(repo, sha, rehearsal=not push)
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
                 print("tag=" + TAG, file=output)
         else:

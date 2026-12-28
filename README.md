@@ -8,6 +8,8 @@ Prism 0.4 inspects regular files and memory buffers. Navigate fields and their o
 
 ## Run
 
+[Download the latest release](https://github.com/chang196700/prism/releases/latest) · [Verify your download](docs/releases.md) · [GitHub Actions](https://github.com/chang196700/prism/actions/workflows/release.yml)
+
 With a binary archive, extract the files and run `./prism` or `.\prism.exe`. To build from this checkout, use Rust 1.88 or later.
 
 ```sh
