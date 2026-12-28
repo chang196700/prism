@@ -1,0 +1,94 @@
+name: Prism checks
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  host:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup update stable --no-self-update
+      - run: cargo +stable test --locked --workspace --all-features
+      - run: cargo +stable test --locked -p prism-cli --no-default-features
+      - run: cargo +stable test --locked -p prism --no-default-features --features schema --test coverage -- --nocapture
+      - run: cargo +stable build --locked -p prism-cli -p prism-capi
+      - name: Compare archives and WAVE to standard readers
+        if: runner.os != 'Windows'
+        run: python3 tools/check_formats.py target/debug/prism
+      - name: Compare Mach-O metadata to Apple tools
+        if: runner.os == 'macOS'
+        run: python3 tools/check_macho.py target/debug/prism
+      - name: Verify standalone distribution
+        if: runner.os != 'Windows'
+        run: |
+          python3 tools/package.py --source --binary host target/debug/prism --out target/dist
+          python3 tools/check_package.py target/dist --run host
+      - name: Verify standalone Windows distribution
+        if: runner.os == 'Windows'
+        run: |
+          python tools/package.py --source --binary host target/debug/prism.exe --out target/dist
+          python tools/check_package.py target/dist --run host
+      - if: runner.os != 'Windows'
+        run: python3 tools/test_terminal.py target/debug/prism
+      - if: runner.os != 'Windows'
+        run: sh tools/check-c.sh
+
+  minimal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.88.0 --profile minimal
+      - run: cargo +1.88.0 check --locked --workspace --all-features --all-targets
+      - run: rustup target add thumbv7em-none-eabi
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends qemu-system-arm
+      - run: sh tools/check-bare.sh
+      - run: python3 tools/test_catalog.py
+      - run: cargo check --locked -p prism --no-default-features
+      - run: cargo run --locked -p prism --example inspect
+
+  quality:
+    runs-on: ubuntu-latest
+    env:
+      RUSTUP_TOOLCHAIN: 1.96.0
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install 1.96.0 --profile minimal --component rustfmt,clippy
+      - run: cargo fmt --all -- --check
+      - run: rustfmt --edition 2024 --check fuzz/fuzz_targets/*.rs
+      - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - run: cargo clippy --locked -p prism --all-targets --no-default-features -- -D warnings
+      - run: python3 tools/dependencies.py --check --notices target/THIRD_PARTY.txt
+      - run: cd formats/ksy && sha256sum -c SHA256SUMS
+      - run: cargo doc --locked --workspace --all-features --no-deps
+        env:
+          RUSTDOCFLAGS: -D warnings
+
+  fuzz-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install nightly --profile minimal
+      - run: cargo install --locked cargo-fuzz
+      - run: sh tools/fuzz-smoke.sh 2000
